@@ -1,9 +1,9 @@
 package pl.sca.fix.core.maven;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -12,6 +12,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import pl.sca.fix.core.maven.VersionCacheDocument.KindState;
+import pl.sca.fix.core.maven.VersionCacheDocument.RepositoryState;
 import pl.sca.fix.core.port.ClockPort;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.port.PortException;
@@ -21,13 +23,14 @@ import pl.sca.fix.core.port.VersionRepositoryClientPort;
 
 /** Persistent, multi-repository cache for Maven version metadata. */
 public final class VersionCacheService {
-    private static final int SCHEMA_VERSION = 1;
+    private static final int SCHEMA_VERSION = 2;
+    private static final int LEGACY_SCHEMA_VERSION = 1;
     private final FileSystemPort fileSystem;
     private final VersionRepositoryClientPort client;
     private final ClockPort clock;
     private final Path cacheRoot;
     private final Duration blockedDuration;
-    private final pl.sca.fix.core.port.VersionLookupRequest.ProxySettings proxy;
+    private final VersionLookupRequest.ProxySettings proxy;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
             .enable(SerializationFeature.INDENT_OUTPUT);
 
@@ -38,7 +41,7 @@ public final class VersionCacheService {
 
     public VersionCacheService(FileSystemPort fileSystem, VersionRepositoryClientPort client,
                                ClockPort clock, Path cacheRoot, Duration blockedDuration,
-                               pl.sca.fix.core.port.VersionLookupRequest.ProxySettings proxy) {
+                               VersionLookupRequest.ProxySettings proxy) {
         this.fileSystem = Objects.requireNonNull(fileSystem, "fileSystem must not be null");
         this.client = Objects.requireNonNull(client, "client must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
@@ -54,25 +57,27 @@ public final class VersionCacheService {
         Objects.requireNonNull(timeout, "timeout must not be null");
         List<MavenRepositorySpec> configured = unique(repositories);
         Path path = cachePath(groupId, artifactId);
-        VersionCacheDocument cached = read(path, groupId, artifactId);
+        CacheRead cacheRead = read(path, groupId, artifactId);
+        VersionCacheDocument cached = cacheRead.document();
         Instant now = clock.now();
-        List<VersionCacheDocument.RepositoryState> states = new ArrayList<>();
+        List<RepositoryState> states = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         boolean network = false;
 
         for (MavenRepositorySpec repository : configured) {
-            VersionCacheDocument.RepositoryState previous = find(cached, repository.key());
-            if (previous != null && previous.blockedUntil() != null && previous.blockedUntil().isAfter(now)) {
-                states.add(previous);
-                warnings.add(repository.id() + ": REPOSITORY_TEMPORARILY_BLOCKED");
+            RepositoryState previous = find(cached, repository.key());
+            KindState previousReleases = state(previous == null ? null : previous.releases());
+            KindState previousSnapshots = state(previous == null ? null : previous.snapshots());
+            boolean refreshReleases = repository.releases() && !fresh(previousReleases, now);
+            boolean refreshSnapshots = repository.snapshots() && !fresh(previousSnapshots, now);
+
+            if (!refreshReleases && !refreshSnapshots) {
+                if (previous != null) states.add(previous);
+                else states.add(empty(repository));
                 continue;
             }
-            boolean releaseFresh = !repository.releases() || previous != null && previous.releaseExpiresAt() != null
-                    && previous.releaseExpiresAt().isAfter(now);
-            boolean snapshotFresh = !repository.snapshots() || previous != null && previous.snapshotExpiresAt() != null
-                    && previous.snapshotExpiresAt().isAfter(now);
-            if (previous != null && releaseFresh && snapshotFresh) {
-                states.add(previous);
+            if (previous != null && previous.blockedUntil() != null && previous.blockedUntil().isAfter(now)) {
+                states.add(blocked(repository, previous, refreshReleases, refreshSnapshots, warnings));
                 continue;
             }
 
@@ -80,17 +85,19 @@ public final class VersionCacheService {
             try {
                 VersionLookupResult result = client.findVersions(new VersionLookupRequest(groupId, artifactId,
                         repository.url(), timeout, repository.username(), repository.password(), proxy));
-                states.add(success(repository, result.versions(), now, ttl));
+                states.add(success(repository, previous, result.versions(), now, ttl,
+                        refreshReleases, refreshSnapshots));
             } catch (PortException exception) {
                 Instant blockedUntil = now.plus(blockedDuration);
-                states.add(failure(repository, previous, blockedUntil, exception));
-                warnings.add(repository.id() + ": " + exception.kind());
+                states.add(failure(repository, previous, blockedUntil, exception,
+                        refreshReleases, refreshSnapshots, warnings));
             }
         }
 
         List<VersionCacheDocument.VersionEntry> versions = aggregate(states);
         VersionCacheDocument document = new VersionCacheDocument(SCHEMA_VERSION, groupId, artifactId, states);
-        if (network || cached == null || !sameStates(cached.repositories(), states)) write(path, document);
+        if (network || cached == null || cacheRead.migrated() || !sameStates(cached.repositories(), states))
+            write(path, document);
         return new VersionCacheResult(versions, warnings, !network && cached != null);
     }
 
@@ -103,45 +110,120 @@ public final class VersionCacheService {
         return findVersions(groupId, artifactId, all, ttl, timeout);
     }
 
-    private VersionCacheDocument.RepositoryState success(MavenRepositorySpec repository, List<String> versions,
-                                                         Instant now, VersionInfoTtl ttl) {
-        return new VersionCacheDocument.RepositoryState(repository.url(), "AVAILABLE", now,
-                repository.releases() ? now.plus(ttl.release()) : null,
-                repository.snapshots() ? now.plus(ttl.snapshot()) : null, null,
-                versions.stream().distinct().sorted(new MavenVersionComparator()).toList(), null);
+    private static RepositoryState success(MavenRepositorySpec repository, RepositoryState previous,
+            List<String> versions, Instant now, VersionInfoTtl ttl,
+            boolean refreshReleases, boolean refreshSnapshots) {
+        KindState releases = repository.releases()
+                ? refreshReleases ? successfulKind(versions, false, now, ttl.release())
+                        : state(previous == null ? null : previous.releases())
+                : notConfigured();
+        KindState snapshots = repository.snapshots()
+                ? refreshSnapshots ? successfulKind(versions, true, now, ttl.snapshot())
+                        : state(previous == null ? null : previous.snapshots())
+                : notConfigured();
+        return new RepositoryState(repository.url(), releases, snapshots, null);
     }
 
-    private VersionCacheDocument.RepositoryState failure(MavenRepositorySpec repository,
-                                                          VersionCacheDocument.RepositoryState previous,
-                                                          Instant blockedUntil, PortException exception) {
-        return new VersionCacheDocument.RepositoryState(repository.url(), exception.kind().name(),
-                previous == null ? null : previous.fetchedAt(),
-                previous == null ? null : previous.releaseExpiresAt(),
-                previous == null ? null : previous.snapshotExpiresAt(), blockedUntil,
-                previous == null ? List.of() : previous.versions(), exception.kind().name());
+    private static KindState successfulKind(List<String> versions, boolean snapshots,
+            Instant now, Duration ttl) {
+        List<String> selected = versions.stream().filter(version -> MavenVersionComparator.isSnapshot(version) == snapshots)
+                .distinct().sorted(new MavenVersionComparator()).toList();
+        return new KindState("AVAILABLE", now, now.plus(ttl), selected, null);
     }
 
-    private List<VersionCacheDocument.VersionEntry> aggregate(List<VersionCacheDocument.RepositoryState> states) {
+    private static RepositoryState failure(MavenRepositorySpec repository, RepositoryState previous,
+            Instant blockedUntil, PortException exception, boolean refreshReleases,
+            boolean refreshSnapshots, List<String> warnings) {
+        KindState releases = repository.releases()
+                ? refreshReleases ? failedKind(previous == null ? null : previous.releases(), exception)
+                        : state(previous == null ? null : previous.releases())
+                : notConfigured();
+        KindState snapshots = repository.snapshots()
+                ? refreshSnapshots ? failedKind(previous == null ? null : previous.snapshots(), exception)
+                        : state(previous == null ? null : previous.snapshots())
+                : notConfigured();
+        addFailureWarnings(repository, exception, refreshReleases, refreshSnapshots, warnings);
+        return new RepositoryState(repository.url(), releases, snapshots, blockedUntil);
+    }
+
+    private static KindState failedKind(KindState previous, PortException exception) {
+        KindState old = state(previous);
+        return new KindState(exception.kind().name(), old.fetchedAt(), old.expiresAt(),
+                old.versions(), exception.kind().name());
+    }
+
+    private static RepositoryState blocked(MavenRepositorySpec repository, RepositoryState previous,
+            boolean refreshReleases, boolean refreshSnapshots, List<String> warnings) {
+        if (refreshReleases) warnings.add(repository.id() + " RELEASE: REPOSITORY_TEMPORARILY_BLOCKED");
+        if (refreshSnapshots) warnings.add(repository.id() + " SNAPSHOT: REPOSITORY_TEMPORARILY_BLOCKED");
+        return new RepositoryState(repository.url(), state(previous.releases()), state(previous.snapshots()),
+                previous.blockedUntil());
+    }
+
+    private static void addFailureWarnings(MavenRepositorySpec repository, PortException exception,
+            boolean refreshReleases, boolean refreshSnapshots, List<String> warnings) {
+        if (refreshReleases) warnings.add(repository.id() + " RELEASE: " + exception.kind());
+        if (refreshSnapshots) warnings.add(repository.id() + " SNAPSHOT: " + exception.kind());
+    }
+
+    private static RepositoryState empty(MavenRepositorySpec repository) {
+        return new RepositoryState(repository.url(), repository.releases() ? unknown() : notConfigured(),
+                repository.snapshots() ? unknown() : notConfigured(), null);
+    }
+
+    private static boolean fresh(KindState state, Instant now) {
+        return state != null && state.expiresAt() != null && state.expiresAt().isAfter(now);
+    }
+
+    private static KindState unknown() { return new KindState("UNKNOWN", null, null, List.of(), null); }
+    private static KindState notConfigured() { return new KindState("NOT_CONFIGURED", null, null, List.of(), null); }
+    private static KindState state(KindState value) { return value == null ? unknown() : value; }
+
+    private List<VersionCacheDocument.VersionEntry> aggregate(List<RepositoryState> states) {
         Map<String, List<String>> sources = new LinkedHashMap<>();
-        for (VersionCacheDocument.RepositoryState state : states) {
-            for (String version : state.versions()) sources.computeIfAbsent(version, ignored -> new ArrayList<>()).add(state.url());
+        for (RepositoryState state : states) {
+            for (String version : state.releases().versions())
+                sources.computeIfAbsent(version, ignored -> new ArrayList<>()).add(state.url());
+            for (String version : state.snapshots().versions())
+                sources.computeIfAbsent(version, ignored -> new ArrayList<>()).add(state.url());
         }
         return sources.entrySet().stream()
-                .map(entry -> new VersionCacheDocument.VersionEntry(entry.getKey(), entry.getValue(),
+                .map(entry -> new VersionCacheDocument.VersionEntry(entry.getKey(), entry.getValue().stream().distinct().toList(),
                         MavenVersionComparator.isSnapshot(entry.getKey()) ? "SNAPSHOT" : "RELEASE"))
-                .sorted(Comparator.comparing(VersionCacheDocument.VersionEntry::version, new MavenVersionComparator()).reversed())
-                .toList();
+                .sorted(Comparator.comparing(VersionCacheDocument.VersionEntry::version,
+                        new MavenVersionComparator()).reversed()).toList();
     }
 
-    private VersionCacheDocument read(Path path, String groupId, String artifactId) {
-        if (!fileSystem.exists(path)) return null;
+    private CacheRead read(Path path, String groupId, String artifactId) {
+        if (!fileSystem.exists(path)) return new CacheRead(null, false);
         try {
-            VersionCacheDocument document = mapper.readValue(fileSystem.readBytes(path), VersionCacheDocument.class);
-            return document.schemaVersion() == SCHEMA_VERSION && groupId.equals(document.groupId())
-                    && artifactId.equals(document.artifactId()) ? document : null;
+            JsonNode root = mapper.readTree(fileSystem.readBytes(path));
+            if (!groupId.equals(root.path("groupId").asText())
+                    || !artifactId.equals(root.path("artifactId").asText())) return new CacheRead(null, false);
+            int schema = root.path("schemaVersion").asInt(-1);
+            if (schema == SCHEMA_VERSION)
+                return new CacheRead(mapper.treeToValue(root, VersionCacheDocument.class), false);
+            if (schema == LEGACY_SCHEMA_VERSION) {
+                LegacyDocument legacy = mapper.treeToValue(root, LegacyDocument.class);
+                return new CacheRead(migrate(legacy), true);
+            }
+            return new CacheRead(null, false);
         } catch (Exception ignored) {
-            return null;
+            return new CacheRead(null, false);
         }
+    }
+
+    private static VersionCacheDocument migrate(LegacyDocument legacy) {
+        List<RepositoryState> repositories = legacy.repositories().stream().map(old -> {
+            List<String> releases = old.versions().stream().filter(version -> !MavenVersionComparator.isSnapshot(version)).toList();
+            List<String> snapshots = old.versions().stream().filter(MavenVersionComparator::isSnapshot).toList();
+            KindState releaseState = old.releaseExpiresAt() == null && releases.isEmpty() ? unknown()
+                    : new KindState(old.status(), old.fetchedAt(), old.releaseExpiresAt(), releases, old.error());
+            KindState snapshotState = old.snapshotExpiresAt() == null && snapshots.isEmpty() ? unknown()
+                    : new KindState(old.status(), old.fetchedAt(), old.snapshotExpiresAt(), snapshots, old.error());
+            return new RepositoryState(old.url(), releaseState, snapshotState, old.blockedUntil());
+        }).toList();
+        return new VersionCacheDocument(SCHEMA_VERSION, legacy.groupId(), legacy.artifactId(), repositories);
     }
 
     private void write(Path path, VersionCacheDocument document) {
@@ -163,14 +245,13 @@ public final class VersionCacheService {
         return value;
     }
 
-    private static VersionCacheDocument.RepositoryState find(VersionCacheDocument document, String key) {
+    private static RepositoryState find(VersionCacheDocument document, String key) {
         if (document == null) return null;
         return document.repositories().stream().filter(item -> item.url().replaceAll("/+$", "")
                 .equalsIgnoreCase(key)).findFirst().orElse(null);
     }
 
-    private static boolean sameStates(List<VersionCacheDocument.RepositoryState> left,
-                                      List<VersionCacheDocument.RepositoryState> right) {
+    private static boolean sameStates(List<RepositoryState> left, List<RepositoryState> right) {
         return left.equals(right);
     }
 
@@ -188,4 +269,11 @@ public final class VersionCacheService {
         if (value.isZero() || value.isNegative()) throw new IllegalArgumentException(name + " must be positive");
         return value;
     }
+
+    private record CacheRead(VersionCacheDocument document, boolean migrated) { }
+    private record LegacyDocument(int schemaVersion, String groupId, String artifactId,
+                                  List<LegacyRepositoryState> repositories) { }
+    private record LegacyRepositoryState(String url, String status, Instant fetchedAt,
+            Instant releaseExpiresAt, Instant snapshotExpiresAt, Instant blockedUntil,
+            List<String> versions, String error) { }
 }

@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "repository": {},
+  "updateLevel": "MINOR",
+  "items": [{
+    "project": {"groupId":"com.example.fixture","artifactId":"jackson-app","version":"1.0.0","pomPath":"pom.xml"},
+    "artifact": {"groupId":"com.fasterxml.jackson.core","artifactId":"jackson-databind"},
+    "currentVersion":"2.20.1",
+    "targetVersion":"2.23.0",
+    "strategy":"PROPERTY",
+    "finding":{"identifier":"CVE-2026-9001","source":"CANONICAL_REPORT","occurrencePathId":"com.example.fixture:jackson-app:1.0.0/0"},
+    "pomSha256":"93953d2ac55bdb5c9f1e860dc9f49232a779a521c628124b68b29fdd107cd35f",
+    "status":"PLANNED",
+    "warnings":[],
+    "errors":[],
+    "details":{
+      "sourceSection":"DEPENDENCIES",
+      "sourceCoordinates":"com.example.fixture:jackson-app",
+      "sourcePomPath":"pom.xml",
+      "propertyName":"jackson.version",
+      "versionExpression":"${jackson.version}",
+      "affectedLibraries":"com.fasterxml.jackson.core:jackson-databind:2.20.1,com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.20.1,com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.20.1,com.fasterxml.jackson.jr:jackson-jr-objects:2.20.1",
+      "affectedCves":"CVE-2026-9001",
+      "occurrencePaths":"com.example.fixture:jackson-app:1.0.0/0",
+      "sourceOwnership":"ANALYZED_PROJECT",
+      "propertyOwnership":"ANALYZED_PROJECT",
+      "targetElements":"/project/properties/jackson.version"
+    },
+    "errorMessage":null
+  }],
+  "warnings":[],
+  "errors":[],
+  "status":null
+}

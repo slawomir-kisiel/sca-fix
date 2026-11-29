@@ -9,12 +9,18 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import pl.sca.fix.core.maven.EffectivePom;
+import pl.sca.fix.core.maven.MavenProcessAdapter;
+import pl.sca.fix.core.maven.MavenToolConfiguration;
+import pl.sca.fix.core.maven.NioFileSystemAdapter;
+import pl.sca.fix.core.maven.SystemProcessRunner;
 import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.report.CanonicalReportJsonCodec;
 import pl.sca.fix.core.report.CanonicalScanReport;
 import pl.sca.fix.core.report.CorrelationJsonCodec;
 import pl.sca.fix.core.report.CorrelationResult;
 import pl.sca.fix.core.report.UpdateLevel;
+import pl.sca.fix.core.port.MavenPort;
+import pl.sca.fix.core.port.FileSystemPort;
 
 /** Manual preview of automatic plan preparation from persisted core artifacts. */
 public final class AutomaticPlanningPreview {
@@ -40,9 +46,23 @@ public final class AutomaticPlanningPreview {
                 new TypeReference<>() { });
         Map<String, List<VersionCacheDocument.VersionEntry>> versions = loadVersions(mapper,
                 Path.of(options.get("versions")));
-        AutomaticPlanningResult result = new AutomaticPlanningService().plan(report, correlation, projects, versions,
-                repository, options.get("commit-sha"), UpdateLevel.parse(options.get("update-level")),
-                AmbiguousStrategy.parse(options.get("ambiguous-strategy")), hasFlag(args, "override-review"));
+        FileSystemPort files = new NioFileSystemAdapter();
+        boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
+        MavenPort maven = new MavenProcessAdapter(new SystemProcessRunner(hasFlag(args, "verbose")), files,
+                MavenToolConfiguration.defaults(windows));
+        PlanningService planner = new PlanningService(files, maven,
+                Path.of(options.getOrDefault("probe-output", "target/scafix/planning-preview")));
+        UpdateLevel updateLevel = UpdateLevel.parse(options.getOrDefault("update-level", "MINOR"));
+        PlanningOverrideReviewResult review = hasFlag(args, "override-review")
+                ? planner.reviewOverrides(projects, List.of(), versions, repository, options.get("commit-sha"),
+                        UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")))
+                : null;
+        AutomaticPlanningResult result = planner.plan(report, correlation, projects, List.of(), versions,
+                repository, options.get("commit-sha"), updateLevel,
+                UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
+                AmbiguousStrategy.parse(options.getOrDefault("ambiguous-strategy", "COMMON_SOURCE")),
+                ParentPropertyOverrideStrategy.valueOf(options.getOrDefault("parent-property-override-strategy", "PROJECT")
+                        .toUpperCase()), hasFlag(args, "override-review"), review);
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();
         Files.createDirectories(output.getParent());
         Files.write(output, new PlanDocumentJsonCodec().write(result.plan()));
@@ -63,9 +83,12 @@ public final class AutomaticPlanningPreview {
         for (Path file : files) {
             VersionCacheDocument document = mapper.readValue(Files.readAllBytes(file), VersionCacheDocument.class);
             Map<String, VersionCacheDocument.VersionEntry> entries = new LinkedHashMap<>();
-            document.repositories().forEach(repository -> repository.versions().forEach(version -> entries.putIfAbsent(version,
-                    new VersionCacheDocument.VersionEntry(version, List.of(repository.url()),
-                            pl.sca.fix.core.maven.MavenVersionComparator.isSnapshot(version) ? "SNAPSHOT" : "RELEASE"))));
+            document.repositories().forEach(repository -> {
+                java.util.stream.Stream.concat(repository.releases().versions().stream(),
+                        repository.snapshots().versions().stream()).forEach(version -> entries.putIfAbsent(version,
+                        new VersionCacheDocument.VersionEntry(version, List.of(repository.url()),
+                                pl.sca.fix.core.maven.MavenVersionComparator.isSnapshot(version) ? "SNAPSHOT" : "RELEASE")));
+            });
             result.put(document.groupId() + ":" + document.artifactId(), entries.values().stream().toList());
         }
         return result;

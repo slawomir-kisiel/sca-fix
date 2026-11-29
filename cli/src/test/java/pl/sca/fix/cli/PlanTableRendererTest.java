@@ -34,12 +34,13 @@ class PlanTableRendererTest {
         String table = renderer.render(List.of(new PlanTableRenderer.PlanRow(
                 "org.example:library", "1.2.3", "1.4.0", "service-a", "PROPERTY", "PLANNED")));
         String[] lines = table.split("\\R");
-        assertEquals(5, lines.length);
-        assertEquals(lines[0].length(), lines[1].length());
-        assertEquals(lines[0].length(), lines[2].length());
-        assertEquals(lines[0].length(), lines[4].length());
-        assertTrue(lines[0].startsWith("+") && lines[0].endsWith("+"));
-        assertTrue(lines[1].startsWith("|") && lines[1].endsWith("|"));
+        assertEquals(6, lines.length);
+        assertEquals("Plan:", lines[0]);
+        assertEquals(lines[1].length(), lines[2].length());
+        assertEquals(lines[1].length(), lines[3].length());
+        assertEquals(lines[1].length(), lines[5].length());
+        assertTrue(lines[1].startsWith("+") && lines[1].endsWith("+"));
+        assertTrue(lines[2].startsWith("|") && lines[2].endsWith("|"));
     }
 
     @Test
@@ -64,6 +65,71 @@ class PlanTableRendererTest {
         assertTrue(table.lines().noneMatch(line -> line.contains("...")));
         assertTrue(java.util.Arrays.stream(lines).skip(1).allMatch(line -> line.length() == lines[1].length()));
         assertEquals("", renderer.renderWarnings(List.of()));
+    }
+
+    @Test
+    void rendersErrorsWithWrappedMessagesAndKeepsStageAndReasonOnlyOnFirstLine() {
+        WorkspaceState.Issue error = new WorkspaceState.Issue(
+                "MAVEN_ANALYSIS_FAILED",
+                "C:\\workspace\\project\\pom.xml \"dependency with unicode żółć\" " + "x".repeat(90),
+                "OVERRIDE_REVIEW",
+                Instant.parse("2026-11-23T10:00:00Z"));
+
+        String table = renderer.renderErrors(List.of(error));
+        String[] lines = table.split("\\R");
+
+        assertTrue(table.startsWith("Errors:\n"));
+        assertTrue(table.contains("OVERRIDE_REVIEW"));
+        assertTrue(table.contains("MAVEN_ANALYSIS_FAILED"));
+        assertTrue(lines.length > 5);
+        assertTrue(lines[5].startsWith("| "));
+        assertTrue(!lines[5].contains("OVERRIDE_REVIEW"));
+        assertTrue(!lines[5].contains("MAVEN_ANALYSIS_FAILED"));
+        assertTrue(java.util.Arrays.stream(lines).skip(1).allMatch(line -> line.length() == lines[1].length()));
+        assertEquals("", renderer.renderErrors(List.of()));
+    }
+
+    @Test
+    void redactsSecretsFromErrorMessages() {
+        WorkspaceState.Issue error = new WorkspaceState.Issue(
+                "PROCESS_FAILED", "-DnvdApiKey=secret-value", "REPORT",
+                Instant.parse("2026-11-23T10:00:00Z"));
+
+        String table = renderer.renderErrors(List.of(error));
+
+        assertTrue(!table.contains("secret-value"));
+        assertTrue(table.contains("-DnvdApiKey=***"));
+    }
+
+    @Test
+    void rendersMultilineErrorMessagesWithoutFailing() {
+        WorkspaceState.Issue error = new WorkspaceState.Issue(
+                "PROCESS_FAILED", "first line\r\nsecond line\n" + "x".repeat(104), "REPORT",
+                Instant.parse("2026-11-23T10:00:00Z"));
+
+        String table = renderer.renderErrors(List.of(error));
+
+        assertTrue(table.contains("first line"));
+        assertTrue(table.contains("second line"));
+        assertTrue(java.util.Arrays.stream(table.split("\\R"))
+                .filter(line -> line.startsWith("|"))
+                .allMatch(line -> line.length() == table.split("\\R")[2].length()));
+    }
+
+    @Test
+    void keepsHeaderWidthWhenIssuesHaveNoStage() {
+        WorkspaceState.Issue error = new WorkspaceState.Issue(
+                "PIPELINE_STAGE_FAILED", "failure details", null,
+                Instant.parse("2026-11-23T10:00:00Z"));
+
+        String table = renderer.renderErrors(List.of(error));
+        String[] lines = table.split("\\R");
+
+        assertTrue(lines[1].startsWith("+-------+"));
+        assertTrue(lines[2].contains("| STAGE "));
+        assertTrue(lines[4].startsWith("|       |"));
+        assertTrue(java.util.Arrays.stream(lines).skip(1)
+                .allMatch(line -> line.length() == lines[1].length()));
     }
 
     @Test

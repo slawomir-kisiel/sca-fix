@@ -1,0 +1,27 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>scafixfixture.app</groupId>
+  <artifactId>bom-app</artifactId>
+  <version>1.0.0</version>
+  <properties>
+    <platform.version>1.0.0</platform.version>
+  </properties>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>scafixfixture.external</groupId>
+        <artifactId>platform-bom</artifactId>
+        <version>${platform.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+  <dependencies>
+    <dependency>
+      <groupId>scafixfixture.vulnerable</groupId>
+      <artifactId>vulnerable-library</artifactId>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+</project>

@@ -47,7 +47,7 @@ public final class PlanTableRenderer {
                     text(row.project()), text(row.strategy()), text(row.status())});
         }
         int[] widths = widths(values);
-        StringBuilder result = new StringBuilder();
+        StringBuilder result = new StringBuilder("Plan:\n");
         border(result, widths);
         row(result, HEADERS, widths);
         border(result, widths);
@@ -57,20 +57,28 @@ public final class PlanTableRenderer {
     }
 
     public String renderWarnings(List<WorkspaceState.Issue> warnings) {
-        List<WorkspaceState.Issue> safe = warnings == null ? List.of() : warnings.stream()
+        return renderIssues("Warnings:", warnings);
+    }
+
+    public String renderErrors(List<WorkspaceState.Issue> errors) {
+        return renderIssues("Errors:", errors);
+    }
+
+    private String renderIssues(String title, List<WorkspaceState.Issue> issues) {
+        List<WorkspaceState.Issue> safe = issues == null ? List.of() : issues.stream()
                 .filter(Objects::nonNull).toList();
         if (safe.isEmpty()) return "";
         String[] headers = {"STAGE", "reason", "message"};
         List<String[]> values = safe.stream()
-                .map(issue -> new String[]{text(issue.stage()), text(issue.reason()), text(issue.message())})
+                .map(issue -> new String[]{text(issue.stage()), text(issue.reason()), safeMessage(issue.message())})
                 .toList();
         int[] widths = new int[headers.length];
         for (int i = 0; i < headers.length; i++) widths[i] = headers[i].length();
-        widths[0] = values.stream().mapToInt(value -> value[0].length()).max().orElse(widths[0]);
-        widths[1] = values.stream().mapToInt(value -> value[1].length()).max().orElse(widths[1]);
+        widths[0] = Math.max(headers[0].length(), values.stream().mapToInt(value -> value[0].length()).max().orElse(0));
+        widths[1] = Math.max(headers[1].length(), values.stream().mapToInt(value -> value[1].length()).max().orElse(0));
         widths[2] = Math.min(WARNING_MESSAGE_LIMIT,
                 values.stream().mapToInt(value -> value[2].length()).max().orElse(widths[2]));
-        StringBuilder result = new StringBuilder("Warnings:\n");
+        StringBuilder result = new StringBuilder(title).append('\n');
         border(result, widths);
         row(result, headers, widths);
         border(result, widths);
@@ -129,20 +137,33 @@ public final class PlanTableRenderer {
     private static void row(StringBuilder result, String[] values, int[] widths) {
         result.append('|');
         for (int i = 0; i < values.length; i++) {
-            result.append(' ').append(values[i]);
-            result.append(" ".repeat(widths[i] - values[i].length() + 1)).append('|');
+            String value = values[i] == null ? "" : values[i];
+            result.append(' ').append(value);
+            result.append(" ".repeat(Math.max(1, widths[i] - value.length() + 1))).append('|');
         }
         result.append('\n');
     }
 
     private static String firstCharacter(String value) { return value.isEmpty() ? value : value.substring(0, 1); }
     private static String text(String value) { return value == null ? "" : value; }
+    private static String safeMessage(String value) {
+        return text(value)
+                .replaceAll("(?i)(-D(?:nvdApiKey|nvd-api-key|proxy-password|password)=)[^\\s]+", "$1***")
+                .replaceAll("(?i)((?:nvdApiKey|nvd-api-key|password|secret)\\s*[=:]\\s*)[^\\s,]+", "$1***");
+    }
     private static List<String> wrap(String value, int limit) {
         String text = text(value);
         if (text.isEmpty()) return List.of("");
         List<String> lines = new ArrayList<>();
-        for (int offset = 0; offset < text.length(); offset += limit) {
-            lines.add(text.substring(offset, Math.min(offset + limit, text.length())));
+        String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
+        for (String sourceLine : normalized.split("\n", -1)) {
+            if (sourceLine.isEmpty()) {
+                lines.add("");
+                continue;
+            }
+            for (int offset = 0; offset < sourceLine.length(); offset += limit) {
+                lines.add(sourceLine.substring(offset, Math.min(offset + limit, sourceLine.length())));
+            }
         }
         return lines;
     }

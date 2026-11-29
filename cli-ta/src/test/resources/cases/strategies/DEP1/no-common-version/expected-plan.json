@@ -1,0 +1,12 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ ],
+  "warnings" : [ {
+    "reason" : "NO_COMMON_SAFE_VERSION",
+    "message" : "property=shared.version source=pom.xml affectedLibraries=[scafixfixture.vulnerable:vulnerable-helper:1.2.0, scafixfixture.vulnerable:vulnerable-library:1.2.0]"
+  } ],
+  "errors" : [ ],
+  "status" : null
+}

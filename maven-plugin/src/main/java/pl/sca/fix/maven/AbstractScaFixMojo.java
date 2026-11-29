@@ -2,26 +2,37 @@ package pl.sca.fix.maven;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
+import org.apache.maven.plugin.MojoFailureException;
 import org.apache.maven.plugins.annotations.Parameter;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import pl.sca.fix.core.report.UpdateLevel;
+import pl.sca.fix.cli.CliCommand;
+import pl.sca.fix.cli.CliConfiguration;
+import pl.sca.fix.cli.CliConfigurationParser;
+import pl.sca.fix.cli.CliPipelineFactory;
+import pl.sca.fix.cli.CliPipelineRunner;
+import pl.sca.fix.core.plan.PlanDocument;
+import pl.sca.fix.core.plan.PlanDocumentJsonCodec;
+import pl.sca.fix.core.workspace.WorkspaceState;
 
+/** Common Maven-to-CLI configuration bridge and build-result policy. */
 abstract class AbstractScaFixMojo extends AbstractMojo {
-    protected final Logger log = LoggerFactory.getLogger(getClass());
-
     @Parameter(defaultValue = "${project.baseDir}", readonly = true, required = true)
     protected File projectBaseDir;
     @Parameter(property = "scaFix.repository") protected String repository;
     @Parameter(property = "scaFix.projects") protected String projects;
+    @Parameter(property = "scaFix.properties") protected String properties;
     @Parameter(property = "scaFix.workspaceRoot", defaultValue = "${project.build.directory}/scafix/workspaces")
     protected File workspaceRoot;
     @Parameter(property = "scaFix.pomsRoot", defaultValue = "${project.build.directory}/scafix/poms")
     protected File pomsRoot;
+    @Parameter(property = "scaFix.config") protected File configFile;
+    @Parameter(property = "scaFix.workspace") protected String workspace;
+    @Parameter(property = "scaFix.continue") protected String continueWorkspace;
+    @Parameter(property = "scaFix.restart") protected String restartWorkspace;
+    @Parameter(property = "scaFix.plan") protected File plan;
     @Parameter(property = "scaFix.reportSource") protected String reportSource;
     @Parameter(property = "scaFix.reportInput") protected File reportInput;
     @Parameter(property = "scaFix.reportOutput") protected File reportOutput;
@@ -35,39 +46,156 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
     @Parameter(property = "scaFix.push") protected String pushBranch;
     @Parameter(property = "scaFix.overrideReview", defaultValue = "false") protected boolean overrideReview;
     @Parameter(property = "scaFix.verbose", defaultValue = "false") protected boolean verbose;
+    @Parameter(property = "scaFix.disableStrategy") protected String disableStrategy;
     @Parameter(property = "scaFix.skip") protected String skip;
+    @Parameter(property = "scaFix.proxyHost") protected String proxyHost;
+    @Parameter(property = "scaFix.proxyPort") protected Integer proxyPort;
+    @Parameter(property = "scaFix.proxyUsername") protected String proxyUsername;
+    @Parameter(property = "scaFix.proxyPassword") protected String proxyPassword;
+    @Parameter(property = "scaFix.nvdApiKey") protected String nvdApiKey;
+    @Parameter(property = "scaFix.nvdApiServerId", defaultValue = "nvd") protected String nvdApiServerId;
+    @Parameter(property = "scaFix.ossIndexServerId", defaultValue = "ossindex") protected String ossIndexServerId;
+    @Parameter(property = "scaFix.dependencyCheckVersion", defaultValue = "12.1.9") protected String dependencyCheckVersion;
+    @Parameter(property = "scaFix.reportFormat", defaultValue = "json") protected String reportFormat;
+    @Parameter(property = "scaFix.parentPropertyOverrideStrategy", defaultValue = "PROJECT")
+    protected String parentPropertyOverrideStrategy;
+    @Parameter(property = "scaFix.threads", defaultValue = "1") protected int threads;
+    @Parameter(property = "scaFix.mode", defaultValue = "normal") protected String resultMode;
 
-    protected MavenPluginConfiguration configuration() {
-        Path repo = (repository == null || repository.isBlank() ? projectBaseDir.toPath() : Path.of(repository));
-        List<String> selected = projects == null || projects.isBlank() ? List.of("*")
-                : Arrays.stream(projects.split(",")).map(String::trim).filter(value -> !value.isBlank()).toList();
-        UpdateLevel level;
-        try { level = UpdateLevel.valueOf(updateLevel.toUpperCase()); }
-        catch (RuntimeException exception) { throw new IllegalArgumentException("INVALID_UPDATE_LEVEL: " + updateLevel, exception); }
-        UpdateLevel cveLevel;
-        try { cveLevel = UpdateLevel.valueOf(cveOverrideUpdateLevel.toUpperCase()); }
-        catch (RuntimeException exception) { throw new IllegalArgumentException("INVALID_CVE_OVERRIDE_UPDATE_LEVEL: " + cveOverrideUpdateLevel, exception); }
-        return new MavenPluginConfiguration(repo, workspaceRoot.toPath(), pomsRoot.toPath(), selected, reportSource,
-                reportInput == null ? null : reportInput.toPath(), reportOutput == null ? null : reportOutput.toPath(),
-                level, ambiguousStrategy, versionInfoTtl, ignoreLocalChanges, apply, commit, pushBranch,
-                overrideReview, verbose, split(skip), cveLevel);
-    }
-
-    private static List<String> split(String value) {
-        return value == null ? List.of() : Arrays.stream(value.split(","))
-                .map(String::trim).filter(item -> !item.isBlank()).toList();
-    }
-
-    protected void execute(MavenPluginExecution execution) throws MojoExecutionException {
-        MavenPluginConfiguration config;
+    protected final void execute(String command) throws MojoExecutionException, MojoFailureException {
+        MavenPluginMode policy;
         try {
-            config = configuration();
-            new MavenPluginConfigurationValidator().validate(config);
-            log.info("SCA-fix configuration repository={} projects={} apply={} overrideReview={}",
-                    config.repository(), config.projects(), config.apply(), config.overrideReview());
-            if (execution == null) throw new MojoExecutionException("MAVEN_PIPELINE_NOT_CONFIGURED");
-            execution.execute(config);
-        } catch (MojoExecutionException exception) { throw exception;
-        } catch (Exception exception) { throw new MojoExecutionException("SCA-fix pipeline failed", exception); }
+            policy = new MavenPluginConfigurationValidator().validateMode(resultMode);
+        } catch (IllegalArgumentException exception) {
+            throw new MojoExecutionException("SCA_FIX_INVALID_MODE: " + exception.getMessage(), exception);
+        }
+
+        CliConfiguration configuration;
+        try {
+            configuration = new CliConfigurationParser().parse(arguments(command).toArray(String[]::new));
+        } catch (RuntimeException exception) {
+            throw new MojoExecutionException("SCA_FIX_INVALID_CONFIGURATION: " + safeMessage(exception), exception);
+        }
+        getLog().info("SCA-fix goal=" + command + " mode=" + policy.name().toLowerCase().replace('_', '-')
+                + " repository=" + configuration.repository() + " projects=" + configuration.projects());
+        try {
+            MavenPluginConfiguration pluginConfiguration = new MavenPluginConfiguration(configuration, policy);
+            CliPipelineRunner.CliRunResult result = CliPipelineFactory.create(pluginConfiguration.cli(), getLog()::info)
+                    .run(configuration);
+            handleResult(command, pluginConfiguration, result.state());
+        } catch (MojoFailureException | MojoExecutionException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            if (policy == MavenPluginMode.QUIET) {
+                getLog().error("SCA-fix quiet mode recorded an execution error: " + safeMessage(exception), exception);
+                return;
+            }
+            throw new MojoExecutionException("SCA_FIX_EXECUTION_FAILED: " + safeMessage(exception), exception);
+        }
+    }
+
+    private void handleResult(String command, MavenPluginConfiguration configuration,
+                              WorkspaceState state) throws MojoFailureException, MojoExecutionException {
+        MavenPluginMode policy = configuration.mode();
+        MavenPluginResultEvaluator evaluator = new MavenPluginResultEvaluator();
+        if (policy == MavenPluginMode.QUIET) {
+            getLog().info("SCA-fix completed goal=" + command + " workspace=" + state.workspaceId()
+                    + " status=" + state.status() + " warnings=" + state.warnings().size()
+                    + " errors=" + state.errors().size());
+            return;
+        }
+        if (state.status() == WorkspaceState.Status.FAILED || !state.errors().isEmpty()) {
+            MavenPluginResultEvaluator.Outcome outcome = evaluator.evaluate(policy, state, 0);
+            String message = state.errors().isEmpty() ? "Pipeline failed at " + state.currentStage()
+                    : state.errors().get(0).reason() + ": " + state.errors().get(0).message();
+            if (outcome == MavenPluginResultEvaluator.Outcome.EXECUTION_ERROR) {
+                throw new MojoExecutionException("SCA_FIX_PIPELINE_FAILED: " + message);
+            }
+            throw new MojoFailureException("SCA_FIX_ERROR: " + message);
+        }
+        int planned = policy == MavenPluginMode.UP_TO_DATE ? countPlanned(configuration.cli(), state) : 0;
+        getLog().info("SCA-fix completed goal=" + command + " workspace=" + state.workspaceId()
+                + " status=" + state.status() + " warnings=" + state.warnings().size()
+                + " errors=" + state.errors().size() + " planned=" + planned);
+        if (evaluator.evaluate(policy, state, planned) == MavenPluginResultEvaluator.Outcome.NOT_UP_TO_DATE) {
+            throw new MojoFailureException("SCA_FIX_NOT_UP_TO_DATE: " + planned
+                    + " planned update(s) remain; apply them or update the project POMs");
+        }
+    }
+
+    private int countPlanned(CliConfiguration configuration, WorkspaceState state) throws MojoExecutionException {
+        Path planPath;
+        if (configuration.command() != null && configuration.command().name().equals("APPLY"))
+            planPath = configuration.workspaceRoot().resolve(state.workspaceId()).resolve("plan.json");
+        else if (configuration.plan() != null) planPath = Path.of(configuration.plan());
+        else if (state.artifacts().plan() != null) planPath = Path.of(state.artifacts().plan());
+        else planPath = configuration.workspaceRoot().resolve(state.workspaceId()).resolve("plan.json");
+        if (!java.nio.file.Files.isRegularFile(planPath)) {
+            if (state.status() == WorkspaceState.Status.FAILED) return 0;
+            throw new MojoExecutionException("SCA_FIX_PLAN_NOT_FOUND: " + planPath);
+        }
+        try {
+            PlanDocument planDocument = new PlanDocumentJsonCodec().read(java.nio.file.Files.readAllBytes(planPath));
+            return (int) planDocument.items().stream().filter(item -> "PLANNED".equalsIgnoreCase(item.status())).count();
+        } catch (Exception exception) {
+            throw new MojoExecutionException("SCA_FIX_PLAN_UNREADABLE: " + planPath, exception);
+        }
+    }
+
+    final List<String> arguments(String command) {
+        List<String> args = new ArrayList<>();
+        args.add(command);
+        add(args, "--config", configFile);
+        add(args, "--repository", repository == null ? projectBaseDir : repository);
+        add(args, "--properties", properties == null || properties.isBlank() ? projects : properties);
+        add(args, "--workspace-root", workspaceRoot);
+        add(args, "--poms-root", pomsRoot);
+        if (command.equalsIgnoreCase("scan")) {
+            add(args, "--report-source", reportSource);
+            add(args, "--report-input", reportInput);
+            add(args, "--report-output", reportOutput);
+            add(args, "--nvd-api-key", nonBlank(nvdApiKey) == null ? System.getenv("NVD_API_KEY") : nvdApiKey);
+            add(args, "--nvd-api-server-id", nvdApiServerId);
+            add(args, "--oss-index-server-id", ossIndexServerId);
+            add(args, "--dependency-check-version", dependencyCheckVersion);
+            add(args, "--report-format", reportFormat);
+        }
+        add(args, "--plan", plan);
+        add(args, "--update-level", updateLevel);
+        add(args, "--cve-override-update-level", cveOverrideUpdateLevel);
+        add(args, "--ambiguous-strategy", ambiguousStrategy);
+        add(args, "--version-info-ttl", versionInfoTtl);
+        add(args, "--disable-strategy", disableStrategy);
+        add(args, "--skip", skip);
+        add(args, "--proxy-host", proxyHost);
+        add(args, "--proxy-port", proxyPort);
+        add(args, "--proxy-username", proxyUsername);
+        add(args, "--proxy-password", proxyPassword);
+        add(args, "--parent-property-override-strategy", parentPropertyOverrideStrategy);
+        add(args, "--threads", threads > 0 ? Integer.toString(threads) : null);
+        if (ignoreLocalChanges) args.add("--ignore-local-changes");
+        if (commit) args.add("--commit");
+        add(args, "--push", pushBranch);
+        if (overrideReview && CliCommand.SCAN.name().equalsIgnoreCase(command)) args.add("--override-review");
+        if (apply && !command.equalsIgnoreCase("apply")) args.add("--apply");
+        if (verbose) args.add("--verbose");
+        if (continueWorkspace != null && !continueWorkspace.isBlank()) add(args, "--continue", continueWorkspace);
+        if (restartWorkspace != null && !restartWorkspace.isBlank()) add(args, "--restart", restartWorkspace);
+        if (command.equalsIgnoreCase("apply")) add(args, "--workspace", workspace);
+        return args;
+    }
+
+    private static void add(List<String> args, String option, Object value) {
+        if (value == null) return;
+        String text = value instanceof File file ? file.getPath() : String.valueOf(value);
+        if (text.isBlank()) return;
+        args.add(option);
+        args.add(text);
+    }
+
+    private static String nonBlank(String value) { return value == null || value.isBlank() ? null : value; }
+    private static String safeMessage(Throwable exception) {
+        return exception.getMessage() == null || exception.getMessage().isBlank()
+                ? exception.getClass().getSimpleName() : exception.getMessage();
     }
 }

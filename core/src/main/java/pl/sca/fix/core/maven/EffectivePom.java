@@ -21,7 +21,7 @@ public record EffectivePom(
         List<PomSource> pomChain,
         List<MavenRepositorySpec> repositories) {
 
-    public static final int CACHE_FORMAT_VERSION = 2;
+    public static final int CACHE_FORMAT_VERSION = 3;
 
     public EffectivePom {
         metadata = Objects.requireNonNull(metadata, "metadata must not be null");
@@ -84,7 +84,8 @@ public record EffectivePom(
     }
 
     public record Dependency(String groupId, String artifactId, String version, String scope,
-                             String type, String classifier, VersionLocation versionLocation) {
+                             String type, String classifier, VersionLocation versionLocation,
+                             String versionProperty) {
         public Dependency {
             groupId = required(groupId, "groupId");
             artifactId = required(artifactId, "artifactId");
@@ -92,6 +93,12 @@ public record EffectivePom(
             scope = blankToNull(scope);
             type = blankToNull(type);
             classifier = blankToNull(classifier);
+            versionProperty = blankToNull(versionProperty);
+        }
+
+        public Dependency(String groupId, String artifactId, String version, String scope,
+                          String type, String classifier, VersionLocation versionLocation) {
+            this(groupId, artifactId, version, scope, type, classifier, versionLocation, null);
         }
 
         public String key() {

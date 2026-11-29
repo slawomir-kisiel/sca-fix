@@ -9,11 +9,29 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 
 class CliConfigurationParserTest {
     private final CliConfigurationParser parser = new CliConfigurationParser();
 
     @TempDir Path temp;
+
+    @Test
+    void parsesIndependentUpgradeCommandWithoutAReport() {
+        CliConfiguration result = parser.parse("upgrade", "--repository", temp.toString(), "--properties", "com.test:a",
+                "--update-level", "PATCH");
+        assertEquals(CliCommand.UPGRADE, result.command());
+        assertEquals(java.util.List.of("com.test:a"), result.projects());
+        assertEquals("PATCH", result.updateLevel().name());
+        assertEquals(null, result.reportSource());
+    }
+
+    @Test
+    void rejectsReportOptionsForUpgrade() {
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("upgrade", "--repository", temp.toString(), "--report-source", "owasp"));
+        assertEquals("REPORT_NOT_ALLOWED", exception.code());
+    }
 
     @Test
     void parsesScanDefaultsAndExplicitValues() {
@@ -26,6 +44,41 @@ class CliConfigurationParserTest {
         assertEquals(java.util.List.of("com.test:a", "com.test:b"), result.projects());
         assertEquals("PATCH", result.updateLevel().name());
         assertEquals("R1d,S10m", result.versionInfoTtl());
+        assertEquals(1, result.threads());
+        assertEquals(CliResultMode.SUCCESS, result.resultMode());
+    }
+
+    @Test
+    void parsesResultModesAndRejectsInvalidValues() {
+        CliConfiguration upgrade = parser.parse("upgrade", "--repository", "checkout", "--result", "upgrade");
+        CliConfiguration scan = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--result=SUCCESS");
+        assertEquals(CliResultMode.UPGRADE, upgrade.resultMode());
+        assertEquals(CliResultMode.SUCCESS, scan.resultMode());
+
+        for (String invalid : java.util.List.of("", "UNKNOWN")) {
+            CliConfigException exception = assertThrows(CliConfigException.class,
+                    () -> parser.parse("override-review", "--repository", "checkout", "--result", invalid));
+            assertEquals("INVALID_VALUE", exception.code());
+        }
+    }
+
+    @Test
+    void rejectsUpgradeResultModeForApply() {
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("apply", "--repository", "checkout", "--plan", "plan.json", "--result", "UPGRADE"));
+        assertEquals("OPTION_NOT_APPLICABLE", exception.code());
+    }
+
+    @Test
+    void parsesThreadCountAndRejectsNonPositiveValues() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--threads", "5");
+        assertEquals(5, result.threads());
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                        "--report-input", "report.json", "--threads", "0"));
+        assertEquals("INVALID_VALUE", exception.code());
     }
 
     @Test
@@ -95,6 +148,22 @@ class CliConfigurationParserTest {
         CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json");
         assertEquals("PATCH", result.cveOverrideUpdateLevel().name());
+    }
+
+    @Test
+    void parsesParentPropertyOverrideStrategyAndDefaultsToProject() {
+        CliConfiguration defaults = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json");
+        CliConfiguration configured = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--parent-property-override-strategy", "DEEPEST_COMMON_PARENT");
+
+        assertEquals(ParentPropertyOverrideStrategy.PROJECT, defaults.parentPropertyOverrideStrategy());
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT,
+                configured.parentPropertyOverrideStrategy());
+        CliConfigException invalid = assertThrows(CliConfigException.class,
+                () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                        "--report-input", "report.json", "--parent-property-override-strategy", "ROOT"));
+        assertEquals("INVALID_VALUE", invalid.code());
     }
 
     @Test
@@ -182,6 +251,34 @@ class CliConfigurationParserTest {
         CliConfiguration result = parser.parse("scan", "--continue", "ws-1", "--workspace-root", root.toString());
 
         assertEquals(java.util.List.of("CVE_OVERRIDE"), result.disabledStrategies());
+    }
+
+    @Test
+    void continuesUpgradeWorkspaceWithoutRequiringReport() throws Exception {
+        Path root = temp.resolve("workspaces-upgrade");
+        Path workspace = root.resolve("ws-upgrade");
+        Files.createDirectories(workspace);
+        Files.writeString(workspace.resolve("config.json"), "{\"repository\":\"checkout\","
+                + "\"workspaceRoot\":\"" + root.toString().replace("\\", "\\\\") + "\","
+                + "\"pomsRoot\":\"poms\",\"projects\":[\"*\"],\"updateLevel\":\"MINOR\","
+                + "\"reportAvailable\":false,\"upgradeAll\":true}");
+
+        CliConfiguration result = parser.parse("scan", "--continue", "ws-upgrade", "--workspace-root", root.toString());
+
+        assertEquals(CliCommand.SCAN, result.command());
+        assertEquals(ScanMode.CONTINUE, result.scanMode());
+        assertTrue(result.upgradeAll());
+        assertEquals(null, result.reportSource());
+    }
+
+    @Test
+    void doesNotExposeInternalUpgradeAllFlagAsCliOption() {
+        for (String option : java.util.List.of("--upgradeAll", "--upgrade-all")) {
+            CliConfigException exception = assertThrows(CliConfigException.class,
+                    () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                            "--report-input", "report.json", option));
+            assertEquals("UNKNOWN_ARGUMENT", exception.code());
+        }
     }
 
     @Test

@@ -13,10 +13,13 @@ public record VersionCacheDocument(int schemaVersion, String groupId, String art
         repositories = List.copyOf(Objects.requireNonNullElse(repositories, List.of()));
     }
 
-    public record RepositoryState(String url, String status, Instant fetchedAt, Instant releaseExpiresAt,
-                                  Instant snapshotExpiresAt, Instant blockedUntil, List<String> versions,
-                                  String error) {
-        public RepositoryState {
+    public record RepositoryState(String url, KindState releases, KindState snapshots, Instant blockedUntil) { }
+
+    /** Cache state and freshness for one version kind in one Maven repository. */
+    public record KindState(String status, Instant fetchedAt, Instant expiresAt,
+                            List<String> versions, String error) {
+        public KindState {
+            status = status == null || status.isBlank() ? "UNKNOWN" : status;
             versions = List.copyOf(Objects.requireNonNullElse(versions, List.of()));
         }
     }

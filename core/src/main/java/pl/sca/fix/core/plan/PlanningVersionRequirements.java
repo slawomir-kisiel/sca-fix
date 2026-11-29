@@ -1,0 +1,153 @@
+package pl.sca.fix.core.plan;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import pl.sca.fix.core.maven.EffectivePom;
+import pl.sca.fix.core.port.FileSystemPort;
+import pl.sca.fix.core.report.CanonicalScanReport;
+import pl.sca.fix.core.report.CorrelationResult;
+import pl.sca.fix.core.report.DependencyTreeOccurrence;
+import pl.sca.fix.core.report.VulnerableLibrary;
+
+/** Resolves every dependency coordinate whose version is controlled by a reported property's source. */
+public final class PlanningVersionRequirements {
+    private static final Logger LOG = LoggerFactory.getLogger(PlanningVersionRequirements.class);
+    private final VersionSourceResolver sources;
+    private final PomSourceModelReader sourceReader;
+    private List<PlanningProject> indexedProjects = List.of();
+    private Path indexedRepository;
+    private Map<String, List<SharedPropertyLibrary>> librariesByProperty = Map.of();
+
+    public PlanningVersionRequirements(FileSystemPort files) {
+        this(files, new PomSourceModelReader(files, true));
+    }
+
+    PlanningVersionRequirements(FileSystemPort files, PomSourceModelReader sourceReader) {
+        this.sourceReader = sourceReader;
+        this.sources = new VersionSourceResolver(files, sourceReader);
+    }
+
+    PomSourceModelReader sourceReader() { return sourceReader; }
+    VersionSourceResolver sourceResolver() { return sources; }
+
+    /** Imported BOMs are not retained as import declarations in Maven's expanded effective model. */
+    public Set<String> importedBomCoordinates(List<PlanningProject> projects) {
+        if (projects == null || projects.isEmpty()) return Set.of();
+        Set<String> result = new TreeSet<>();
+        for (PlanningProject project : projects) {
+            sourceReader.read(project.pomPath()).dependencies().stream()
+                    .filter(item -> item.section() == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
+                            && "pom".equalsIgnoreCase(item.type()) && "import".equalsIgnoreCase(item.scope()))
+                    .map(PomSourceModelReader.DependencyDefinition::key)
+                    .filter(key -> key.contains(":") && !key.startsWith("null:"))
+                    .forEach(result::add);
+        }
+        return Set.copyOf(result);
+    }
+
+    /** Drops facts derived from source POMs after temporary or persistent edits. */
+    public synchronized void invalidate() {
+        indexedProjects = List.of();
+        indexedRepository = null;
+        librariesByProperty = Map.of();
+        sourceReader.clearCache();
+    }
+
+    /**
+     * Returns extra coordinates needed to evaluate shared-property recommendations.
+     * The list includes the reported libraries too; callers can de-duplicate it with
+     * their ordinary report and parent/BOM coordinates.
+     */
+    public Set<String> sharedPropertyCoordinates(CanonicalScanReport report, CorrelationResult correlation,
+            List<PlanningProject> projects, Path repository) {
+        if (report == null || correlation == null || projects == null || projects.isEmpty()) return Set.of();
+
+        Map<String, PlanningProject> projectsById = new LinkedHashMap<>();
+        projects.forEach(project -> projectsById.putIfAbsent(project.projectId(), project));
+        Map<String, List<pl.sca.fix.core.report.CorrelationEntry>> correlationByLibrary = new LinkedHashMap<>();
+        correlation.entries().forEach(entry -> correlationByLibrary
+                .computeIfAbsent(entry.libraryKey(), ignored -> new ArrayList<>()).add(entry));
+        Set<String> physicalProperties = new LinkedHashSet<>();
+        for (VulnerableLibrary library : report.vulnerableLibraries()) {
+            String key = library.groupId() + ":" + library.artifactId() + ":" + library.version();
+            for (var entry : correlationByLibrary.getOrDefault(key, List.of()))
+                for (var occurrence : entry.occurrences()) {
+                    PlanningProject project = projectsById.get(occurrence.projectId());
+                    if (project == null) continue;
+                    VersionSource source = sources.resolve(library, project, projects, repository);
+                    if (source.physicalPropertyKey() != null) physicalProperties.add(source.physicalPropertyKey());
+                }
+        }
+        if (physicalProperties.isEmpty()) return Set.of();
+
+        Set<String> coordinates = new TreeSet<>();
+        Map<String, List<SharedPropertyLibrary>> index = index(projects, repository);
+        physicalProperties.forEach(property -> index.getOrDefault(property, List.of())
+                .forEach(library -> coordinates.add(library.key())));
+        return Set.copyOf(coordinates);
+    }
+
+    public List<SharedPropertyLibrary> librariesFor(VersionSource propertySource,
+            List<PlanningProject> projects, Path repository) {
+        String identity = propertySource == null ? null : propertySource.physicalPropertyKey();
+        if (identity == null || projects == null) return List.of();
+        return index(projects, repository).getOrDefault(identity, List.of());
+    }
+
+    private synchronized Map<String, List<SharedPropertyLibrary>> index(List<PlanningProject> projects,
+                                                                         Path repository) {
+        Path root = repository.toAbsolutePath().normalize();
+        if (sameProjects(indexedProjects, projects) && root.equals(indexedRepository)) return librariesByProperty;
+        long started = System.nanoTime();
+        PomSourceModelReader.ReadStats before = sourceReader.stats();
+        Map<String, Set<SharedPropertyLibrary>> mutable = new LinkedHashMap<>();
+        for (PlanningProject project : projects) {
+            List<EffectivePom.Dependency> dependencies = new ArrayList<>(project.effectivePom().dependencies());
+            dependencies.addAll(project.effectivePom().dependencyManagement());
+            for (EffectivePom.Dependency dependency : dependencies) {
+                if (dependency.version() == null || dependency.version().isBlank()) continue;
+                VulnerableLibrary library = new VulnerableLibrary(dependency.groupId(), dependency.artifactId(),
+                        dependency.version(), List.of(), null, null, List.of());
+                VersionSource source = sources.resolve(library, project, projects, root);
+                String property = source.physicalPropertyKey();
+                if (property != null) mutable.computeIfAbsent(property, ignored -> new LinkedHashSet<>())
+                        .add(new SharedPropertyLibrary(dependency.key(), dependency.version()));
+            }
+        }
+        Map<String, List<SharedPropertyLibrary>> built = new LinkedHashMap<>();
+        mutable.forEach((key, values) -> built.put(key, values.stream().sorted().toList()));
+        indexedProjects = List.copyOf(projects);
+        indexedRepository = root;
+        librariesByProperty = Map.copyOf(built);
+        PomSourceModelReader.ReadStats after = sourceReader.stats();
+        LOG.info("Indexed shared-property libraries projects={} declarations={} propertyGroups={} elapsedMs={}",
+                projects.size(), mutable.values().stream().mapToInt(Set::size).sum(), mutable.size(),
+                java.time.Duration.ofNanos(System.nanoTime() - started).toMillis());
+        LOG.debug("Planning POM source analysis reads={} parses={} cacheHits={}",
+                after.reads() - before.reads(), after.parses() - before.parses(),
+                after.cacheHits() - before.cacheHits());
+        return librariesByProperty;
+    }
+
+    private static boolean sameProjects(List<PlanningProject> cached, List<PlanningProject> current) {
+        if (cached.size() != current.size()) return false;
+        for (int index = 0; index < cached.size(); index++)
+            if (cached.get(index) != current.get(index)) return false;
+        return true;
+    }
+
+    public record SharedPropertyLibrary(String key, String currentVersion) implements Comparable<SharedPropertyLibrary> {
+        @Override public int compareTo(SharedPropertyLibrary other) {
+            int keyOrder = key.compareTo(other.key);
+            return keyOrder != 0 ? keyOrder : currentVersion.compareTo(other.currentVersion);
+        }
+    }
+}

@@ -1,0 +1,45 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "com.example",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "org.springframework",
+      "artifactId" : "spring-core"
+    },
+    "currentVersion" : "6.1.14",
+    "targetVersion" : "6.2.19",
+    "strategy" : "CVE_OVERRIDE",
+    "finding" : {
+      "identifier" : "CVE-2026-0001",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "com.example:app:1.0.0/0"
+    },
+    "pomSha256" : "de448195b48f463dd8df0df8bae0f9f42d878e47b42774930647e75c3a40f7ab",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "sourceSection" : "DEPENDENCIES",
+      "sourceCoordinates" : "org.springframework:spring-framework-bom",
+      "versionExpression" : "6.1.14",
+      "affectedLibraries" : "org.springframework:spring-core:6.1.14",
+      "affectedCves" : "CVE-2026-0001",
+      "occurrencePaths" : "com.example:app:1.0.0/0",
+      "sourceOwnership" : "FOREIGN_PROJECT",
+      "propertyOwnership" : "UNKNOWN",
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.org.springframework.spring-core",
+      "propertyName" : "cve-override.org.springframework.spring-core"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ ],
+  "errors" : [ ],
+  "status" : null
+}

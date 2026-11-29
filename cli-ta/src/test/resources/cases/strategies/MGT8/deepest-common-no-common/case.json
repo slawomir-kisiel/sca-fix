@@ -1,0 +1,5 @@
+{
+    "name":  "deepest-common-no-common",
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json"
+}

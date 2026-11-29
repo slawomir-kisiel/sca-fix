@@ -115,6 +115,9 @@ class MavenProcessAdapterTest {
         PortException failed = assertThrows(PortException.class, () -> failedAdapter.generateDependencyTree(
                 new MavenDependencyTreeRequest(pom, output, null, false)));
         assertEquals(PortException.Kind.PROCESS_FAILED, failed.kind());
+        assertTrue(failed.getMessage().contains("Maven output:"));
+        assertTrue(failed.getMessage().contains("out"));
+        assertTrue(failed.getMessage().contains("failure"));
     }
 
     @Test

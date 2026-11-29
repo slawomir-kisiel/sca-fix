@@ -1,0 +1,20 @@
+﻿{
+    "repositories":  [
+                         {
+                             "versions":  [
+                                              "2.20.1",
+                                              "2.23.0"
+                                          ],
+                             "fetchedAt":  "2026-01-01T00:00:00Z",
+                             "url":  "https://repo.maven.apache.org/maven2",
+                             "releaseExpiresAt":  "2099-01-01T00:00:00Z",
+                             "status":  "AVAILABLE",
+                             "blockedUntil":  null,
+                             "error":  null,
+                             "snapshotExpiresAt":  "2099-01-01T00:00:00Z"
+                         }
+                     ],
+    "schemaVersion":  1,
+    "artifactId":  "jackson-jr-objects",
+    "groupId":  "com.fasterxml.jackson.jr"
+}

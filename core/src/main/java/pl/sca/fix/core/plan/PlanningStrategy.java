@@ -1,0 +1,13 @@
+package pl.sca.fix.core.plan;
+
+/** Strategies that can be selected by the new planning matrix. */
+public enum PlanningStrategy {
+    UPGRADE_PARENT,
+    PARENT_PROPERTY_OVERRIDE,
+    REMOVE_PROPERTY,
+    PROPERTY,
+    DIRECT_DEPENDENCY,
+    DEPENDENCY_MANAGEMENT,
+    CVE_OVERRIDE,
+    REMOVE_CVE_OVERRIDE
+}

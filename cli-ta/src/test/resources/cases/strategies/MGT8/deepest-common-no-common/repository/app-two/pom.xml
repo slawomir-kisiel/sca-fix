@@ -1,0 +1,16 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent>
+    <groupId>scafixfixture.external</groupId><artifactId>external-branch-parent</artifactId><version>1.0.0</version><relativePath/>
+  </parent>
+  <groupId>scafixfixture.local</groupId>
+  <artifactId>app-two</artifactId>
+  <version>1.0.0</version>
+  <dependencies>
+    <dependency>
+      <groupId>scafixfixture.vulnerable</groupId>
+      <artifactId>vulnerable-library</artifactId>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+</project>

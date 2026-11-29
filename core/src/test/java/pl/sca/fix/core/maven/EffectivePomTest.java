@@ -2,6 +2,7 @@ package pl.sca.fix.core.maven;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -189,6 +190,31 @@ class EffectivePomTest {
         assertFalse(cache.load(request).fromCache());
         assertTrue(cache.load(request).fromCache());
         assertEquals(1, invocations.get());
+    }
+
+    @Test
+    void treatsExplicitlyEmptyRelativePathAsExternalParent() throws Exception {
+        Path repository = temporaryDirectory.resolve("repo");
+        Path child = repository.resolve("child/pom.xml");
+        Files.createDirectories(child.getParent());
+        Files.writeString(repository.resolve("pom.xml"),
+                "<project><groupId>com.test</groupId><artifactId>aggregator</artifactId><version>1.0</version></project>");
+        Files.writeString(child, """
+                <project><groupId>com.test</groupId><artifactId>app</artifactId><version>1.0</version>
+                  <parent><groupId>external.test</groupId><artifactId>external-parent</artifactId><version>2.0</version>
+                    <relativePath/></parent>
+                </project>
+                """);
+        EffectivePomCache cache = new EffectivePomCache(new NioFileSystemAdapter(),
+                new FakeMaven(new AtomicInteger()));
+
+        EffectivePom model = cache.load(new EffectivePomCacheRequest(repository, child,
+                temporaryDirectory.resolve("cache"), false)).model();
+
+        assertEquals(2, model.pomChain().size());
+        assertEquals("external-parent", model.pomChain().get(1).artifactId());
+        assertFalse(model.pomChain().get(1).local());
+        assertNull(model.pomChain().get(1).pomPath());
     }
 
     private static final class FakeMaven implements MavenPort {

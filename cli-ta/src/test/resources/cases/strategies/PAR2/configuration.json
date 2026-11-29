@@ -1,0 +1,10 @@
+{
+    "reportSource":  "file",
+    "updateLevel":  "MINOR",
+    "cveOverrideUpdateLevel":  "MINOR",
+    "ambiguousStrategy":  "ALL",
+    "overrideReview":  false,
+    "projects":  [
+                     "*"
+                 ]
+}

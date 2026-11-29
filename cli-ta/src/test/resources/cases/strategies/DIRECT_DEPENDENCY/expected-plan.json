@@ -1,0 +1,59 @@
+{
+    "schemaVersion":  1,
+    "repository":  {
+
+                   },
+    "updateLevel":  "MINOR",
+    "items":  [
+                  {
+                      "project":  {
+                                      "groupId":  "fixtures.scafix",
+                                      "artifactId":  "direct-dependency-app",
+                                      "version":  "1.0.0",
+                                      "pomPath":  "pom.xml"
+                                  },
+                      "artifact":  {
+                                       "groupId":  "scafixfixture.vulnerable",
+                                       "artifactId":  "vulnerable-library"
+                                   },
+                      "currentVersion":  "1.2.0",
+                      "targetVersion":  {
+                                            "matches":  "1\\.3\\.\\d+"
+                                        },
+                      "strategy":  "DIRECT_DEPENDENCY",
+                      "finding":  {
+                                      "identifier":  "CVE-2026-1001",
+                                      "source":  "CANONICAL_REPORT",
+                                      "occurrencePathId":  "fixtures.scafix:direct-dependency-app:1.0.0/0"
+                                  },
+                      "pomSha256":  "e1d87c25f8fba03442b3edf0ccae52e23c229aac21a3d22b66fde06f642e670f",
+                      "status":  "PLANNED",
+                      "warnings":  [
+
+                                   ],
+                      "errors":  [
+
+                                 ],
+                      "details":  {
+                                      "sourceSection":  "DEPENDENCIES",
+                                      "sourceCoordinates":  "fixtures.scafix:direct-dependency-app",
+                                      "sourcePomPath":  "pom.xml",
+                                      "versionExpression":  "1.2.0",
+                                      "affectedLibraries":  "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+                                      "affectedCves":  "CVE-2026-1001",
+                                      "occurrencePaths":  "fixtures.scafix:direct-dependency-app:1.0.0/0",
+                                      "sourceOwnership":  "ANALYZED_PROJECT",
+                                      "propertyOwnership":  "UNKNOWN",
+                                      "targetElements":  "/project/dependencies/dependency/version"
+                                  },
+                      "errorMessage":  null
+                  }
+              ],
+    "warnings":  [
+
+                 ],
+    "errors":  [
+
+               ],
+    "status":  null
+}

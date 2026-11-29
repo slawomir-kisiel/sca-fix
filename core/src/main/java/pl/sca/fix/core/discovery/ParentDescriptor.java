@@ -9,7 +9,7 @@ public record ParentDescriptor(String groupId, String artifactId, String version
         groupId = blankToNull(groupId);
         artifactId = blankToNull(artifactId);
         version = blankToNull(version);
-        relativePath = relativePath == null || relativePath.isBlank() ? "../pom.xml" : relativePath.trim();
+        relativePath = relativePath == null ? "../pom.xml" : relativePath.trim();
     }
 
     public boolean complete() {

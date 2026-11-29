@@ -1,0 +1,71 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.local",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "app/pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
+    },
+    "currentVersion" : "1.2.0",
+    "targetVersion" : "1.2.0",
+    "strategy" : "REMOVE_PROPERTY",
+    "finding" : null,
+    "pomSha256" : "ce214044e6e5856f72e0fec3a0910a958412025f15ff4b39a2601bedbb5997fc",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "propertyName" : "shared.version",
+      "operation" : "REMOVE_PROPERTY",
+      "localPropertyValue" : "1.2.0",
+      "affectedDependencies" : "scafixfixture.vulnerable:vulnerable-library",
+      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "targetElements" : "/project/properties/shared.version"
+    },
+    "errorMessage" : null
+  }, {
+    "project" : {
+      "groupId" : "scafixfixture.local",
+      "artifactId" : "cascade-parent",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
+    },
+    "currentVersion" : "1.2.0",
+    "targetVersion" : "1.2.0",
+    "strategy" : "REMOVE_PROPERTY",
+    "finding" : null,
+    "pomSha256" : "fc2a4700812afbf8fa6454c13c47f56ac6c8a8d564cc326ad2787860b9a4211c",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "propertyName" : "shared.version",
+      "operation" : "REMOVE_PROPERTY",
+      "localPropertyValue" : "1.2.0",
+      "affectedDependencies" : "scafixfixture.vulnerable:vulnerable-library",
+      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "targetElements" : "/project/properties/shared.version"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ {
+    "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
+    "message" : "projectId=scafixfixture.local:app:1.0.0 property=shared.version versionBefore=1.2.0 versionAfter=1.2.0 strategy=REMOVE_PROPERTY"
+  }, {
+    "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
+    "message" : "projectId=scafixfixture.local:cascade-parent:1.0.0 property=shared.version versionBefore=1.2.0 versionAfter=1.2.0 strategy=REMOVE_PROPERTY"
+  } ],
+  "errors" : [ ],
+  "status" : null
+}

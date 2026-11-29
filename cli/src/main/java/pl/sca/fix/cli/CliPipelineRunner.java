@@ -44,28 +44,37 @@ public final class CliPipelineRunner {
         };
         boolean standaloneOverrideReview = configuration.command() == CliCommand.OVERRIDE_REVIEW;
         boolean apply = configuration.command() == CliCommand.APPLY || configuration.apply();
-        boolean reportAvailable = configuration.reportSource() != null;
+        boolean upgradeAll = configuration.command() == CliCommand.UPGRADE || configuration.upgradeAll();
+        boolean reportAvailable = !upgradeAll && configuration.reportSource() != null;
         PipelineRequest request = new PipelineRequest(configuration.workspaceId(),
                 Path.of(configuration.repository()), configuration.workspaceRoot(), configuration.pomsRoot(),
                 configuration.projects(), configuration.updateLevel(), mode,
                 configuration.overrideReview() || standaloneOverrideReview, reportAvailable, apply,
                 configuration.commit(), configuration.pushBranch() != null, configuration.ignoreLocalChanges(),
                 configuration.proxyHost(), configuration.proxyPort(), configuration.proxyUsername(), configuration.proxyPassword(),
-                configuration.disabledStrategies(), configuration.skipLibraries(), configuration.cveOverrideUpdateLevel());
+                configuration.disabledStrategies(), configuration.skipLibraries(), configuration.cveOverrideUpdateLevel(),
+                configuration.parentPropertyOverrideStrategy(), upgradeAll);
 
         LOG.info("Starting CLI pipeline command={} mode={} workspaceId={}", configuration.command(), mode,
                 configuration.workspaceId());
         output.accept("Starting " + configuration.command().name().toLowerCase() + " pipeline");
         WorkspaceState state = pipeline.run(request, progress ->
                 output.accept(PlanTableRenderer.renderStageHeader(progress)));
-        CliPipelineSummary summary = CliPipelineSummary.from(state);
+        Path planPath = configuration.plan() == null
+                ? configuration.workspaceRoot().resolve(state.workspaceId()).resolve("plan.json")
+                : Path.of(configuration.plan());
+        int resultCode = new CliResultCodeResolver().resolve(configuration.resultMode(), state,
+                planPath, configuration.verbose());
+        CliPipelineSummary summary = CliPipelineSummary.from(state, configuration.resultMode(), resultCode);
         output.accept(render(summary));
         renderPlan(configuration, summary.workspaceId());
         String warnings = new PlanTableRenderer().renderWarnings(state.warnings());
         if (!warnings.isBlank()) output.accept(warnings);
+        String errors = new PlanTableRenderer().renderErrors(state.errors());
+        if (!errors.isBlank()) output.accept(errors);
         output.accept("Completed in: " + formatDuration(System.nanoTime() - startedAt));
-        LOG.info("Finished CLI pipeline workspaceId={} status={} exitCode={}", summary.workspaceId(),
-                summary.status(), summary.exitCode());
+        LOG.info("Finished CLI pipeline workspaceId={} status={} resultMode={} exitCode={}", summary.workspaceId(),
+                summary.status(), summary.resultMode(), summary.exitCode());
         return new CliRunResult(state, summary);
     }
 
@@ -91,6 +100,7 @@ public final class CliPipelineRunner {
 
     private static String render(CliPipelineSummary summary) {
         return "Workspace " + summary.workspaceId() + " | status=" + summary.status()
+                + " | resultMode=" + summary.resultMode() + " | exitCode=" + summary.exitCode()
                 + " | stage=" + summary.stage() + " | completed=" + summary.completedStages()
                 + " | failed=" + summary.failedStages() + " | warnings=" + summary.warningCount()
                 + " | errors=" + summary.errorCount();

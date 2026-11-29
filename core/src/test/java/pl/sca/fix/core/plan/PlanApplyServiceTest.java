@@ -63,6 +63,90 @@ class PlanApplyServiceTest {
         assertTrue(Files.readString(pom).contains("<version>2.0</version>"));
     }
 
+    @Test
+    void appliesUpgradeParentInTheChildPom() throws Exception {
+        Path pom = write("module/pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.example</groupId>
+                    <artifactId>platform</artifactId>
+                    <version>2.0.0</version>
+                  </parent>
+                  <artifactId>module</artifactId>
+                  <version>1.0.0</version>
+                </project>
+                """);
+        PlanItem item = new PlanItem("parent", new PlanProject("org.example", "module", "1.0.0", "module/pom.xml"),
+                new PlanArtifact("org.example", "platform"), "2.0.0", "2.1.0", "UPGRADE_PARENT", null,
+                new NioFileSystemAdapter().sha256(pom), "commit", "PLANNED", List.of(), List.of(),
+                Map.of("parentGroupId", "org.example", "parentArtifactId", "platform"));
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("APPLIED", result.plan().items().get(0).status());
+        String updated = Files.readString(pom);
+        assertTrue(updated.contains("<version>2.1.0</version>"));
+        assertTrue(updated.contains("<artifactId>module</artifactId>"));
+        assertTrue(updated.contains("<version>1.0.0</version>"));
+    }
+
+    @Test
+    void appliesParentPropertyOverrideAndRemovesItAtomically() throws Exception {
+        Path pom = write("module/pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>org.example</groupId>
+                    <artifactId>platform</artifactId>
+                    <version>2.0.0</version>
+                  </parent>
+                  <properties>
+                    <logback.version>1.2.13</logback.version>
+                  </properties>
+                </project>
+                """);
+        PlanItem item = new PlanItem("property", new PlanProject("org.example", "module", "1.0.0", "module/pom.xml"),
+                new PlanArtifact("ch.qos.logback", "logback-classic"), "1.2.13", "1.6.8",
+                "PARENT_PROPERTY_OVERRIDE", null, new NioFileSystemAdapter().sha256(pom), "commit", "PLANNED",
+                List.of(), List.of(), Map.of("propertyName", "logback.version", "operation", "REMOVE",
+                        "localVersion", "1.2.13", "parentGroupId", "org.example", "parentArtifactId", "platform",
+                        "sourceCoordinates", "org.example:platform:2.0.0"));
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("APPLIED", result.plan().items().get(0).status());
+        String updated = Files.readString(pom);
+        assertTrue(!updated.contains("logback.version"));
+        assertTrue(updated.contains("<artifactId>platform</artifactId>"));
+    }
+
+    @Test
+    void appliesRemovePropertyPlanItem() throws Exception {
+        Path pom = write("module/pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <properties>
+                    <shared.version>1.2.13</shared.version>
+                    <other.version>2.0.0</other.version>
+                  </properties>
+                </project>
+                """);
+        PlanItem item = new PlanItem("remove-property",
+                new PlanProject("org.example", "module", "1.0.0", "module/pom.xml"),
+                new PlanArtifact("ch.qos.logback", "logback-classic"), "1.2.13", "1.6.8",
+                "REMOVE_PROPERTY", null, new NioFileSystemAdapter().sha256(pom), "commit", "PLANNED",
+                List.of(), List.of(), Map.of("propertyName", "shared.version", "operation", "REMOVE",
+                        "localPropertyValue", "1.2.13"));
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("APPLIED", result.plan().items().get(0).status());
+        String updated = Files.readString(pom);
+        assertTrue(!updated.contains("shared.version"));
+        assertTrue(updated.contains("<other.version>2.0.0</other.version>"));
+    }
+
     private PlanApplyService service() { return service(true); }
 
     private PlanApplyService service(boolean clean) {

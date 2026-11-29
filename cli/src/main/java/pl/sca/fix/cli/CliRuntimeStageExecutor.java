@@ -14,6 +14,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.discovery.ProjectDiscoveryRequest;
@@ -42,14 +46,17 @@ import pl.sca.fix.core.model.ProjectModel;
 import pl.sca.fix.core.model.ArtifactCoordinate;
 import pl.sca.fix.core.plan.AmbiguousStrategy;
 import pl.sca.fix.core.plan.AutomaticPlanningResult;
-import pl.sca.fix.core.plan.AutomaticPlanningService;
-import pl.sca.fix.core.plan.OverrideReviewResult;
-import pl.sca.fix.core.plan.OverrideReviewService;
+import pl.sca.fix.core.plan.PlanningService;
+import pl.sca.fix.core.plan.PlanningVersionRequirements;
+import pl.sca.fix.core.plan.PlanningVersionCatalog;
+import pl.sca.fix.core.plan.PlanningOverrideReviewResult;
 import pl.sca.fix.core.plan.PlanApplyRequest;
 import pl.sca.fix.core.plan.PlanApplyResult;
 import pl.sca.fix.core.plan.PlanDocument;
 import pl.sca.fix.core.plan.PlanDocumentJsonCodec;
 import pl.sca.fix.core.plan.PlanningProject;
+import pl.sca.fix.core.plan.PomSourceModelReader;
+import pl.sca.fix.core.plan.UpgradeAllPlanner;
 import pl.sca.fix.core.pipeline.PipelineStageExecutor;
 import pl.sca.fix.core.pipeline.PipelineStageResult;
 import pl.sca.fix.core.port.FileSystemPort;
@@ -88,6 +95,8 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private final ScanReportImporter importer = new ScanReportImporter();
     private final CorrelationService correlationService = new CorrelationService();
     private final PlanDocumentJsonCodec planCodec = new PlanDocumentJsonCodec();
+    private final PlanningVersionRequirements versionRequirements;
+    private final PomSourceModelReader sourcePoms;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
             .enable(SerializationFeature.INDENT_OUTPUT);
 
@@ -97,6 +106,7 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private CanonicalScanReport report;
     private CorrelationResult correlation;
     private PlanDocument plan;
+    private PlanningOverrideReviewResult reviewedOverrides;
 
     CliRuntimeStageExecutor(CliConfiguration configuration) {
         this(configuration, new SystemProcessRunner(configuration.verbose()));
@@ -110,6 +120,8 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         this.maven = new MavenProcessAdapter(processes, files, tools);
         this.discovery = new ProjectDiscoveryService(git, files);
         this.effectivePoms = new EffectivePomCache(files, maven);
+        this.versionRequirements = new PlanningVersionRequirements(files);
+        this.sourcePoms = new PomSourceModelReader(files, true);
     }
 
     @Override
@@ -145,25 +157,72 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         planningProjects.clear();
         List<String> artifacts = new ArrayList<>();
         Path workspace = workspace(state);
-        for (ProjectModel project : discovered.projects()) {
-            Path pom = repository().resolve(project.pomPath()).normalize();
-            String key = project.coordinate().groupId() + ":" + project.coordinate().artifactId()
-                    + ":" + project.coordinate().version();
-            Path projectOutput = workspace.resolve("projects").resolve(safeFileName(key));
-            Path treeOutput = projectOutput.resolve("dependency-tree.json");
-            EffectivePomCache.Loaded loaded = effectivePoms.load(new EffectivePomCacheRequest(
-                    repository(), pom, configuration.pomsRoot(), false));
-            var treeResult = maven.generateDependencyTree(new MavenDependencyTreeRequest(
-                    pom, treeOutput, null, false));
-            projectTrees.add(new ProjectTree(key, pom, new JsonDependencyTreeParser(mapper, files)
-                    .parse(treeResult.outputFile(), project.coordinate())));
-            planningProjects.add(new PlanningProject(key, pom, loaded.model(), true));
-            artifacts.add(loaded.paths().json().toString());
-            artifacts.add(treeOutput.toString());
+        List<ProjectModel> projects = discovered.projects();
+        LOG.info("Starting Maven analysis workspaceId={} projects={}", state.workspaceId(), projects.size());
+        ExecutorService executor = Executors.newFixedThreadPool(Math.min(configuration.threads(),
+                Math.max(1, projects.size())));
+        try {
+            List<Future<MavenAnalysisResult>> futures = new ArrayList<>();
+            for (int index = 0; index < projects.size(); index++) {
+                final int projectIndex = index;
+                ProjectModel project = projects.get(index);
+                futures.add(executor.submit(() -> analyseProject(projectIndex, projects.size(), project, workspace)));
+            }
+            RuntimeException firstFailure = null;
+            for (Future<MavenAnalysisResult> future : futures) {
+                try {
+                    MavenAnalysisResult result = future.get();
+                    projectTrees.add(result.projectTree());
+                    planningProjects.add(result.planningProject());
+                    artifacts.addAll(result.artifacts());
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Maven analysis interrupted", exception);
+                } catch (ExecutionException exception) {
+                    Throwable cause = exception.getCause();
+                    if (firstFailure == null) {
+                        firstFailure = cause instanceof RuntimeException runtimeException
+                                ? runtimeException : new IllegalStateException("Maven analysis failed", cause);
+                    }
+                }
+            }
+            if (firstFailure != null) throw firstFailure;
+        } finally {
+            executor.shutdown();
         }
         LOG.info("Maven analysis finished workspaceId={} projects={}", state.workspaceId(), projectTrees.size());
         return new PipelineStageResult(artifacts, List.of(), List.of());
     }
+
+    private MavenAnalysisResult analyseProject(int index, int total, ProjectModel project, Path workspace) {
+        String key = project.coordinate().gav();
+        long startedAt = System.nanoTime();
+        LOG.info("Maven analysis ({}/{}) starting project={} pom={}", index + 1, total, key, project.pomPath());
+        try {
+            Path pom = repository().resolve(project.pomPath()).normalize();
+            Path projectOutput = workspace.resolve("projects").resolve(safeFileName(key));
+            Path treeOutput = projectOutput.resolve("dependency-tree.json");
+            LOG.info("Maven analysis ({}/{}) generating effective POM project={}", index + 1, total, key);
+            EffectivePomCache.Loaded loaded = effectivePoms.load(new EffectivePomCacheRequest(
+                    repository(), pom, configuration.pomsRoot(), false));
+            LOG.info("Maven analysis ({}/{}) generating dependency tree project={}", index + 1, total, key);
+            var treeResult = maven.generateDependencyTree(new MavenDependencyTreeRequest(pom, treeOutput, null, false));
+            ProjectTree projectTree = new ProjectTree(key, pom, new JsonDependencyTreeParser(mapper, files)
+                    .parse(treeResult.outputFile(), project.coordinate()));
+            PlanningProject planningProject = new PlanningProject(key, pom, loaded.model(), true);
+            LOG.info("Maven analysis ({}/{}) completed project={} elapsedMs={}", index + 1, total, key,
+                    Duration.ofNanos(System.nanoTime() - startedAt).toMillis());
+            return new MavenAnalysisResult(projectTree, planningProject,
+                    List.of(loaded.paths().json().toString(), treeOutput.toString()));
+        } catch (RuntimeException exception) {
+            LOG.error("Maven analysis ({}/{}) failed project={} elapsedMs={} message={}", index + 1, total, key,
+                    Duration.ofNanos(System.nanoTime() - startedAt).toMillis(), safeMessage(exception));
+            throw exception;
+        }
+    }
+
+    private record MavenAnalysisResult(ProjectTree projectTree, PlanningProject planningProject,
+                                       List<String> artifacts) { }
 
     private PipelineStageResult importReport(WorkspaceState state) {
         Path input = "owasp".equalsIgnoreCase(configuration.reportSource())
@@ -195,58 +254,149 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
 
     private PipelineStageResult overrideReview(WorkspaceState state) {
         ensurePlanningProjects(state);
-        OverrideReviewService service = new OverrideReviewService(files, maven, workspace(state).resolve("override-review"));
-        Map<String, List<VersionCacheDocument.VersionEntry>> versions = new LinkedHashMap<>();
-        VersionCacheService cache = new VersionCacheService(files, new MavenMetadataClient(),
-                () -> Instant.now(Clock.systemUTC()), configuration.pomsRoot().resolveSibling("versions"),
-                Duration.ofMinutes(10), proxy());
-        VersionInfoTtl ttl = VersionInfoTtl.parse(configuration.versionInfoTtl());
-        List<MavenRepositorySpec> repositories = List.of(new MavenRepositorySpec("central", CENTRAL, true, true));
-        Set<String> reviewKeys = service.versionKeysForReview(planningProjects, projectTrees);
-        LOG.info("Preparing OverrideReview version cache projects={} candidateDirectDependencies={}",
-                planningProjects.size(), reviewKeys.size());
-        reviewKeys.forEach(key -> {
-                    String[] coordinates = key.split(":", 2);
-                    var result = cache.findVersions(coordinates[0], coordinates[1], repositories, ttl, Duration.ofSeconds(30));
-                    versions.put(key, result.versions());
-                });
-        OverrideReviewResult result = service.review(planningProjects, projectTrees, versions,
-                repository(), commitSha(), configuration.updateLevel());
+        PlanningService service = planningService(state);
+        PlanningVersionCatalog versionCatalog = loadPlanningVersions(state, service, true);
+        reviewedOverrides = service.reviewOverrides(planningProjects, projectTrees, versionCatalog.versions(),
+                repository(), commitSha(), configuration.cveOverrideUpdateLevel());
         // Disabled strategies affect execution only. The generated plan must remain complete
         // so it can be reviewed and applied again with a different decision.
-        plan = result.plan();
+        plan = service.reviewOnly(reviewedOverrides, repository(), commitSha(), configuration.updateLevel()).plan();
+        Path reviewOutput = path(state, "override-review-result.json");
+        writeJson(reviewOutput, reviewedOverrides);
         Path output = path(state, "plan.json");
         files.writeAtomically(output, planCodec.write(plan));
-        return new PipelineStageResult(List.of(output.toString()),
-                result.plan().warnings().stream().map(item -> issue(item.reason(), item.message(), "OVERRIDE_REVIEW")).toList(),
-                result.plan().errors().stream().map(item -> issue(item.reason(), item.message(), "OVERRIDE_REVIEW")).toList());
+        return new PipelineStageResult(List.of(reviewOutput.toString(), output.toString()),
+                plan.warnings().stream().map(item -> issue(item.reason(), item.message(), "OVERRIDE_REVIEW")).toList(),
+                plan.errors().stream().map(item -> issue(item.reason(), item.message(), "OVERRIDE_REVIEW")).toList());
     }
 
     private PipelineStageResult plan(WorkspaceState state) {
+        if (isUpgradeAll()) return planUpgradeAll(state);
         ensureReport(state);
         ensureTrees(state);
         ensureCorrelation(state);
         ensurePlanningProjects(state);
-        Map<String, List<VersionCacheDocument.VersionEntry>> versions = new LinkedHashMap<>();
-        VersionCacheService cache = new VersionCacheService(files, new MavenMetadataClient(),
-                () -> Instant.now(Clock.systemUTC()), configuration.pomsRoot().resolveSibling("versions"),
-                Duration.ofMinutes(10), proxy());
-        VersionInfoTtl ttl = VersionInfoTtl.parse(configuration.versionInfoTtl());
-        List<MavenRepositorySpec> repositories = List.of(new MavenRepositorySpec("central", CENTRAL, true, true));
-        for (var library : report.vulnerableLibraries()) {
-            var result = cache.findVersions(library.groupId(), library.artifactId(), repositories, ttl, Duration.ofSeconds(30));
-            versions.put(library.groupId() + ":" + library.artifactId(), result.versions());
-        }
-        AutomaticPlanningResult result = new AutomaticPlanningService().plan(report, correlation, planningProjects,
-                versions, repository(), commitSha(), configuration.updateLevel(),
-                configuration.cveOverrideUpdateLevel(),
-                AmbiguousStrategy.parse(configuration.ambiguousStrategy()), configuration.overrideReview());
+        PlanningService service = planningService(state);
+        PlanningVersionCatalog versionCatalog = loadPlanningVersions(state, service,
+                configuration.overrideReview());
+        PlanningOverrideReviewResult review = configuration.overrideReview()
+                ? loadOverrideReview(state, service, versionCatalog.versions()) : null;
+        AutomaticPlanningResult result = service.plan(report, correlation, planningProjects, projectTrees,
+                versionCatalog, repository(), commitSha(), configuration.updateLevel(),
+                configuration.cveOverrideUpdateLevel(), AmbiguousStrategy.parse(configuration.ambiguousStrategy()),
+                configuration.parentPropertyOverrideStrategy(), configuration.overrideReview(), review);
         plan = result.plan();
         Path output = path(state, "plan.json");
         files.writeAtomically(output, planCodec.write(plan));
         return new PipelineStageResult(List.of(output.toString()),
                 plan.warnings().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(),
                 plan.errors().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList());
+    }
+
+    private boolean isUpgradeAll() {
+        return configuration.command() == CliCommand.UPGRADE || configuration.upgradeAll();
+    }
+
+    private PipelineStageResult planUpgradeAll(WorkspaceState state) {
+        ensurePlanningProjects(state);
+        PlanningVersionCatalog catalog = loadPlanningVersions(state, planningService(state), false);
+        plan = new UpgradeAllPlanner(files).plan(planningProjects, catalog.versions(), repository(), commitSha(),
+                configuration.updateLevel());
+        Path output = path(state, "plan.json");
+        files.writeAtomically(output, planCodec.write(plan));
+        LOG.info("UPGRADE_ALL planning completed workspaceId={} sourceProjects={} planned={}", state.workspaceId(),
+                planningProjects.size(), plan.items().size());
+        return new PipelineStageResult(List.of(output.toString()),
+                plan.warnings().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(),
+                plan.errors().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList());
+    }
+
+    private static boolean isExternalParent(EffectivePom pom, EffectivePom.Dependency parent) {
+        return pom.pomChain().stream().noneMatch(source -> source.local()
+                && source.groupId().equals(parent.groupId())
+                && source.artifactId().equals(parent.artifactId())
+                && source.version().equals(parent.version()));
+    }
+
+    private PlanningService planningService(WorkspaceState state) {
+        return new PlanningService(files, maven, workspace(state).resolve("planning"), versionRequirements);
+    }
+
+    private PlanningOverrideReviewResult loadOverrideReview(WorkspaceState state, PlanningService service,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions) {
+        if (reviewedOverrides != null) return reviewedOverrides;
+        Path file = path(state, "override-review-result.json");
+        if (Files.isRegularFile(file)) {
+            try {
+                reviewedOverrides = mapper.readValue(files.readBytes(file), PlanningOverrideReviewResult.class);
+                return reviewedOverrides;
+            } catch (Exception exception) {
+                LOG.warn("Unable to read persisted override-review result path={} message={}", file, exception.getMessage());
+            }
+        }
+        reviewedOverrides = service.reviewOverrides(planningProjects, projectTrees, versions,
+                repository(), commitSha(), configuration.cveOverrideUpdateLevel());
+        writeJson(file, reviewedOverrides);
+        return reviewedOverrides;
+    }
+
+    private PlanningVersionCatalog loadPlanningVersions(WorkspaceState state,
+            PlanningService service, boolean includeOverrideReview) {
+        Set<String> keys = new java.util.TreeSet<>();
+        Map<String, EffectivePom> effectivePomsByDependency = new LinkedHashMap<>();
+        for (PlanningProject project : planningProjects) {
+            EffectivePom pom = project.effectivePom();
+            pom.dependencies().forEach(dependency -> effectivePomsByDependency.putIfAbsent(dependency.key(), pom));
+            pom.dependencyManagement().forEach(dependency -> effectivePomsByDependency.putIfAbsent(dependency.key(), pom));
+            EffectivePom.Dependency parent = pom.parent();
+            if (parent != null && isExternalParent(pom, parent)) keys.add(parent.groupId() + ":" + parent.artifactId());
+            pom.dependencyManagement().stream().filter(item -> item.version() != null
+                    && "pom".equalsIgnoreCase(item.type()) && "import".equalsIgnoreCase(item.scope()))
+                    .forEach(item -> keys.add(item.key()));
+            if (isUpgradeAll()) {
+                sourcePoms.read(project.pomPath()).dependencies().stream()
+                        .filter(dependency -> dependency.version() != null && !dependency.version().isBlank())
+                        .map(PomSourceModelReader.DependencyDefinition::key)
+                        .filter(key -> key.contains(":") && !key.startsWith("null:"))
+                        .forEach(keys::add);
+            }
+        }
+        if (report != null) report.vulnerableLibraries().forEach(library ->
+                keys.add(library.groupId() + ":" + library.artifactId()));
+        if (includeOverrideReview) keys.addAll(service.overrideReviewer().versionKeysForReview(planningProjects, projectTrees));
+
+        keys.addAll(versionRequirements.sharedPropertyCoordinates(report, correlation, planningProjects, repository()));
+        keys.addAll(versionRequirements.importedBomCoordinates(planningProjects));
+
+        VersionCacheService cache = new VersionCacheService(files, new MavenMetadataClient(),
+                () -> Instant.now(Clock.systemUTC()), configuration.pomsRoot().resolveSibling("versions"),
+                Duration.ofMinutes(10), proxy());
+        VersionInfoTtl ttl = VersionInfoTtl.parse(configuration.versionInfoTtl());
+        List<MavenRepositorySpec> repositories = List.of(new MavenRepositorySpec("central", CENTRAL, true, true));
+        Map<String, List<VersionCacheDocument.VersionEntry>> versions = new LinkedHashMap<>();
+        Map<String, List<String>> unavailable = new LinkedHashMap<>();
+        LOG.info("Preparing planning version cache coordinates={}", keys.size());
+        int total = keys.size();
+        int index = 0;
+        for (String key : keys) {
+            index++;
+            long startedAt = System.nanoTime();
+            LOG.info("Planning version cache ({}/{}) loading metadata coordinate={}", index, total, key);
+            String[] coordinates = key.split(":", 2);
+            EffectivePom effectivePom = effectivePomsByDependency.get(key);
+            var result = effectivePom == null
+                    ? cache.findVersions(coordinates[0], coordinates[1], repositories, ttl, Duration.ofSeconds(30))
+                    : cache.findVersions(coordinates[0], coordinates[1], effectivePom, repositories, ttl, Duration.ofSeconds(30));
+            versions.put(key, result.versions());
+            long elapsedMs = Duration.ofNanos(System.nanoTime() - startedAt).toMillis();
+            if (result.versions().isEmpty() && !result.warnings().isEmpty()) {
+                unavailable.put(key, result.warnings());
+                LOG.warn("Planning version cache ({}/{}) unavailable coordinate={} elapsedMs={} reasons={}",
+                        index, total, key, elapsedMs, result.warnings());
+            } else LOG.info("Planning version cache ({}/{}) loaded coordinate={} candidates={} elapsedMs={}",
+                    index, total, key, result.versions().size(), elapsedMs);
+        }
+        return new PlanningVersionCatalog(versions, keys, unavailable, true);
     }
 
     private PipelineStageResult apply(WorkspaceState state) {
@@ -263,7 +413,61 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         writeJson(path(state, "apply-summary.json"), result.summary());
         List<WorkspaceState.Issue> errors = result.summary().errors().stream()
                 .map(item -> issue(item.reason(), item.message(), "APPLY")).toList();
-        return new PipelineStageResult(List.of(output.toString(), path(state, "diff.patch").toString()), List.of(), errors);
+        List<String> artifacts = new ArrayList<>(List.of(output.toString(), path(state, "diff.patch").toString(),
+                path(state, "apply-summary.json").toString()));
+        if (result.summary().applied() > 0) {
+            try {
+                artifacts.addAll(refreshAnalysisAfterApply(state, plan));
+            } catch (RuntimeException exception) {
+                LOG.error("Post-apply Maven analysis failed workspaceId={} message={}", state.workspaceId(),
+                        exception.getMessage());
+                errors = new ArrayList<>(errors);
+                errors.add(issue("POST_APPLY_ANALYSIS_FAILED", safeMessage(exception), "APPLY"));
+            }
+        }
+        return new PipelineStageResult(artifacts, List.of(), errors);
+    }
+
+    /** Refreshes Maven models after edits so follow-up planning sees the applied state. */
+    private List<String> refreshAnalysisAfterApply(WorkspaceState state, PlanDocument appliedPlan) {
+        List<String> artifacts = new ArrayList<>();
+        Set<Path> refreshed = new java.util.LinkedHashSet<>();
+        for (var item : appliedPlan.items()) {
+            if (!"APPLIED".equalsIgnoreCase(item.status())) continue;
+            Path pom = repository().resolve(item.project().pomPath()).normalize();
+            if (!pom.startsWith(repository()) || !refreshed.add(pom)) continue;
+            EffectivePomCache.Loaded loaded = effectivePoms.load(new EffectivePomCacheRequest(
+                    repository(), pom, configuration.pomsRoot(), true));
+            artifacts.add(loaded.paths().xml().toString());
+            artifacts.add(loaded.paths().json().toString());
+            replacePlanningProject(pom, loaded.model());
+
+            String key = loaded.model().groupId() + ":" + loaded.model().artifactId() + ":"
+                    + loaded.model().version();
+            Path treeOutput = workspace(state).resolve("projects").resolve(safeFileName(key))
+                    .resolve("dependency-tree.json");
+            var treeResult = maven.generateDependencyTree(new MavenDependencyTreeRequest(pom, treeOutput, null, false));
+            ProjectTree tree = new ProjectTree(key, pom, new JsonDependencyTreeParser(mapper, files)
+                    .parse(treeResult.outputFile(), new ArtifactCoordinate(loaded.model().groupId(),
+                            loaded.model().artifactId(), loaded.model().version())));
+            projectTrees.removeIf(existing -> existing.pomPath().toAbsolutePath().normalize().equals(pom));
+            projectTrees.add(tree);
+            artifacts.add(treeOutput.toString());
+            LOG.info("Refreshed Maven analysis after apply pom={} effectivePom={} dependencyTree={}",
+                    pom, loaded.paths().json(), treeOutput);
+        }
+        return artifacts;
+    }
+
+    private void replacePlanningProject(Path pom, EffectivePom model) {
+        for (int index = 0; index < planningProjects.size(); index++) {
+            PlanningProject project = planningProjects.get(index);
+            if (project.pomPath().toAbsolutePath().normalize().equals(pom)) {
+                planningProjects.set(index, new PlanningProject(project.projectId(), project.pomPath(), model,
+                        project.editable()));
+                return;
+            }
+        }
     }
 
     private PipelineStageResult publish(WorkspaceState state) {
@@ -354,6 +558,11 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private Path reportInput(WorkspaceState state) {
         if (configuration.reportInput() != null) return Path.of(configuration.reportInput()).toAbsolutePath().normalize();
         return path(state, "report.json");
+    }
+
+    private static String safeMessage(RuntimeException exception) {
+        return exception.getMessage() == null || exception.getMessage().isBlank()
+                ? exception.getClass().getSimpleName() : exception.getMessage();
     }
 
     private Path generateOwaspReport(WorkspaceState state) {

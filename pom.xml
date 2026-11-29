@@ -6,13 +6,14 @@
 
     <groupId>pl.sca</groupId>
     <artifactId>sca-fix-tool</artifactId>
-    <version>0.1.2</version>
+    <version>0.2.0</version>
     <packaging>pom</packaging>
     <name>sca-fix-tool</name>
 
     <modules>
         <module>core</module>
         <module>cli</module>
+        <module>cli-ta</module>
         <module>maven-plugin</module>
         <!-- <module>ui-backend</module> -->
     </modules>

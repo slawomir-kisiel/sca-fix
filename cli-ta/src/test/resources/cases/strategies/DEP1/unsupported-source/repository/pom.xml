@@ -1,0 +1,15 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>scafixfixture.local</groupId>
+  <artifactId>app</artifactId>
+  <version>1.0.0</version>
+  <properties><library.major>1</library.major><library.minor>2</library.minor></properties>
+  <dependencies>
+    <dependency>
+      <groupId>scafixfixture.vulnerable</groupId>
+      <artifactId>vulnerable-library</artifactId>
+      <version>${library.major}.${library.minor}</version>
+      <type>pom</type>
+    </dependency>
+  </dependencies>
+</project>

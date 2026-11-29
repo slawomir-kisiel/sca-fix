@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import pl.sca.fix.core.discovery.MavenPomParser;
 import pl.sca.fix.core.discovery.ParentDescriptor;
 import pl.sca.fix.core.discovery.PomDescriptor;
@@ -18,6 +19,7 @@ public final class EffectivePomCache {
     private final EffectivePomParser parser;
     private final EffectivePomJsonCodec json;
     private final MavenPomParser pomParser;
+    private final ConcurrentHashMap<String, Object> generationLocks = new ConcurrentHashMap<>();
 
     public EffectivePomCache(FileSystemPort fileSystem, MavenPort maven) {
         this.fileSystem = Objects.requireNonNull(fileSystem, "fileSystem must not be null");
@@ -30,6 +32,17 @@ public final class EffectivePomCache {
     public Loaded load(EffectivePomCacheRequest request) {
         PomDescriptor descriptor = pomParser.parse(request.repositoryRoot(),
                 request.repositoryRoot().relativize(request.pomFile()));
+        String lockKey = descriptor.hasCompleteCoordinates()
+                ? request.cacheRoot().toAbsolutePath().normalize() + ":" + descriptor.groupId() + ":"
+                        + descriptor.artifactId() + ":" + descriptor.version()
+                : request.cacheRoot().toAbsolutePath().normalize() + ":" + request.pomFile().toAbsolutePath().normalize();
+        Object lock = generationLocks.computeIfAbsent(lockKey, ignored -> new Object());
+        synchronized (lock) {
+            return loadLocked(request, descriptor);
+        }
+    }
+
+    private Loaded loadLocked(EffectivePomCacheRequest request, PomDescriptor descriptor) {
         CachePaths paths = descriptor.hasCompleteCoordinates()
                 ? paths(request, descriptor) : findCachedPaths(request);
         if (!request.forceRefresh() && paths != null && fileSystem.exists(paths.xml()) && fileSystem.exists(paths.json())) {
@@ -86,6 +99,11 @@ public final class EffectivePomCache {
             first = false;
             ParentDescriptor parent = current.parent();
             if (parent == null || !parent.complete()) break;
+            if (parent.relativePath().isBlank()) {
+                result.add(new EffectivePom.PomSource(parent.groupId(), parent.artifactId(), parent.version(),
+                        null, null, null, false));
+                break;
+            }
             Path relativeParent = absolute.getParent().resolve(parent.relativePath()).normalize();
             if (!relativeParent.startsWith(request.repositoryRoot()) || !fileSystem.exists(relativeParent)) {
                 result.add(new EffectivePom.PomSource(parent.groupId(), parent.artifactId(), parent.version(),

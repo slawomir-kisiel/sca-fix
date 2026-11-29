@@ -1,0 +1,5 @@
+{
+    "name":  "unsupported-source",
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json"
+}

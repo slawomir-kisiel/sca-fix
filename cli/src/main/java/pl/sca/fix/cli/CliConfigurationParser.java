@@ -18,33 +18,42 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.report.UpdateLevel;
 import pl.sca.fix.core.plan.PlanSkipRule;
+import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 
 /** Parses and validates CLI configuration without starting any external process. */
 public final class CliConfigurationParser {
     private static final Logger LOG = LoggerFactory.getLogger(CliConfigurationParser.class);
-    private static final Set<String> KNOWN = Set.of("schemaVersion", "repository", "projects", "report-source", "report-input",
+    private static final Set<String> KNOWN = Set.of("schemaVersion", "repository", "projects", "properties", "report-source", "report-input",
             "report-output", "plan", "update-level", "ambiguous-strategy", "version-info-ttl",
             "ignore-local-changes", "commit", "push", "override-review", "workspace-root", "poms-root",
             "reportAvailable", "apply", "disable-strategy", "skip", "cve-override-update-level", "verbose", "proxy-host", "proxy-port", "proxy-username", "proxy-password",
-            "nvd-api-key", "nvd-api-server-id", "oss-index-server-id", "dependency-check-version", "report-format");
+            "nvd-api-key", "nvd-api-server-id", "oss-index-server-id", "dependency-check-version", "report-format",
+            "parent-property-override-strategy", "threads", "result");
+    private static final Set<String> CONFIG_KEYS = new HashSet<>(KNOWN);
+    static { CONFIG_KEYS.add("upgradeAll"); }
     private static final Map<String, String> CONFIG_ALIASES = Map.ofEntries(
             Map.entry("updateLevel", "update-level"), Map.entry("ambiguousStrategy", "ambiguous-strategy"),
+            Map.entry("properties", "projects"),
             Map.entry("versionInfoTtl", "version-info-ttl"), Map.entry("ignoreLocalChanges", "ignore-local-changes"),
             Map.entry("overrideReview", "override-review"), Map.entry("workspaceRoot", "workspace-root"),
             Map.entry("pomsRoot", "poms-root"), Map.entry("reportAvailable", "reportAvailable"),
+            Map.entry("reportSource", "report-source"), Map.entry("reportInput", "report-input"),
+            Map.entry("reportOutput", "report-output"),
             Map.entry("proxyHost", "proxy-host"), Map.entry("proxyPort", "proxy-port"),
             Map.entry("proxyUsername", "proxy-username"), Map.entry("proxyPassword", "proxy-password"),
             Map.entry("disableStrategy", "disable-strategy"), Map.entry("disabledStrategies", "disable-strategy"),
             Map.entry("skipLibraries", "skip"), Map.entry("cveOverrideUpdateLevel", "cve-override-update-level"),
             Map.entry("nvdApiKey", "nvd-api-key"), Map.entry("nvdApiServerId", "nvd-api-server-id"),
             Map.entry("ossIndexServerId", "oss-index-server-id"), Map.entry("dependencyCheckVersion", "dependency-check-version"),
-            Map.entry("reportFormat", "report-format"));
-    private static final Set<String> BOOLEAN = Set.of("ignore-local-changes", "commit", "override-review", "apply");
+            Map.entry("reportFormat", "report-format"),
+            Map.entry("parentPropertyOverrideStrategy", "parent-property-override-strategy"),
+            Map.entry("threads", "threads"), Map.entry("resultMode", "result"), Map.entry("upgradeAll", "upgradeAll"));
+    private static final Set<String> BOOLEAN = Set.of("ignore-local-changes", "commit", "override-review", "apply", "upgradeAll");
     private final ObjectMapper mapper = new ObjectMapper();
 
     public CliConfiguration parse(String... arguments) {
         List<String> args = List.of(arguments == null ? new String[0] : arguments);
-        if (args.isEmpty()) error("MISSING_COMMAND", null, "A command is required: scan, override-review or apply");
+        if (args.isEmpty()) error("MISSING_COMMAND", null, "A command is required: scan, upgrade, override-review or apply");
         CliCommand command = command(args.get(0));
         Map<String, Object> values = defaults();
         int index = 1;
@@ -83,6 +92,7 @@ public final class CliConfigurationParser {
                 continue;
             }
             String key = name;
+            if (key.equals("properties")) key = "projects";
             if (key.equals("no-ignore-local-changes")) { cliValues.put("ignore-local-changes", false); continue; }
             if (!KNOWN.contains(key)) error("UNKNOWN_ARGUMENT", token, "Unknown argument: " + token);
             if (BOOLEAN.contains(key)) {
@@ -121,10 +131,17 @@ public final class CliConfigurationParser {
                 string(v, "proxy-password"), bool(v, "apply"), listOrEmpty(v.get("disable-strategy")), listOrEmpty(v.get("skip")),
                 enumValue(UpdateLevel.class, string(v, "cve-override-update-level"), "cve-override-update-level"),
                 string(v, "nvd-api-key"), string(v, "nvd-api-server-id"), string(v, "oss-index-server-id"),
-                string(v, "dependency-check-version"), string(v, "report-format"));
+                string(v, "dependency-check-version"), string(v, "report-format"),
+                enumValue(ParentPropertyOverrideStrategy.class,
+                        string(v, "parent-property-override-strategy"), "parent-property-override-strategy"),
+                positiveInteger(v, "threads"), v.containsKey("result")
+                        ? enumValue(CliResultMode.class, string(v, "result"), "result") : CliResultMode.SUCCESS,
+                bool(v, "upgradeAll"));
     }
 
     private void validate(CliCommand command, ScanMode mode, String workspaceId, boolean workspaceOptionSeen, Map<String, Object> v) {
+        if (command == CliCommand.APPLY && v.containsKey("result"))
+            error("OPTION_NOT_APPLICABLE", "result", "--result is available only for scan, upgrade and override-review");
         proxy(v);
         try { PlanSkipRule.parseAll(listOrEmpty(v.get("skip"))); }
         catch (IllegalArgumentException exception) { error("INVALID_VALUE", "skip", exception.getMessage()); }
@@ -151,10 +168,26 @@ public final class CliConfigurationParser {
             if (v.get("report-input") != null || v.get("report-source") != null) error("REPORT_NOT_ALLOWED", "report-input", "OverrideReview does not accept a report");
             return;
         }
-        String source = string(v, "report-source");
-        if (source == null) error("REPORT_REQUIRED", "report-source", "Scan requires a report source");
-        if (source.equals("file") && string(v, "report-input") == null) error("REPORT_INPUT_REQUIRED", "report-input", "File report source requires report input");
-        if (!Set.of("file", "owasp").contains(source)) error("INVALID_REPORT_SOURCE", "report-source", "Unsupported report source: " + source);
+        if (command == CliCommand.UPGRADE) {
+            if (v.get("report-input") != null || v.get("report-source") != null || v.get("report-output") != null
+                    || v.get("nvd-api-key") != null || v.get("nvd-api-server-id") != null
+                    || v.get("oss-index-server-id") != null || v.get("dependency-check-version") != null
+                    || v.get("report-format") != null)
+                error("REPORT_NOT_ALLOWED", "report-source", "Upgrade does not accept report or NVD options");
+            if (bool(v, "override-review")) error("OVERRIDE_REVIEW_NOT_ALLOWED", "override-review", "Upgrade does not run override-review");
+            if (string(v, "plan") != null || !listOrEmpty(v.get("skip")).isEmpty())
+                error("OPTION_NOT_APPLICABLE", "plan", "Upgrade creates a plan; plan/skip options are only used by apply");
+            if (bool(v, "apply") || bool(v, "commit") || hasPush(v))
+                error("MUTATION_NOT_ALLOWED", "apply", "Upgrade only creates a plan; use apply separately");
+            return;
+        }
+        boolean continueUpgrade = command == CliCommand.SCAN && mode == ScanMode.CONTINUE && bool(v, "upgradeAll");
+        if (!continueUpgrade) {
+            String source = string(v, "report-source");
+            if (source == null) error("REPORT_REQUIRED", "report-source", "Scan requires a report source");
+            if (source.equals("file") && string(v, "report-input") == null) error("REPORT_INPUT_REQUIRED", "report-input", "File report source requires report input");
+            if (!Set.of("file", "owasp").contains(source)) error("INVALID_REPORT_SOURCE", "report-source", "Unsupported report source: " + source);
+        }
         if (hasPush(v) && !bool(v, "commit")) error("PUSH_REQUIRES_COMMIT", "push", "Push requires commit");
         if (hasPush(v) && bool(v, "ignore-local-changes")) error("PUSH_WITH_IGNORED_CHANGES", "push", "Push is blocked with ignore-local-changes");
     }
@@ -164,7 +197,10 @@ public final class CliConfigurationParser {
         values.put("projects", List.of("*")); values.put("update-level", "MINOR");
         values.put("ambiguous-strategy", "COMMON_SOURCE"); values.put("version-info-ttl", "R1d,S10m");
         values.put("ignore-local-changes", false); values.put("commit", false); values.put("override-review", false);
+        values.put("parent-property-override-strategy", "PROJECT");
         values.put("verbose", false); values.put("workspace-root", "target/scafix/workspaces"); values.put("poms-root", "target/scafix/poms");
+        values.put("threads", 1);
+        values.put("upgradeAll", false);
         return values;
     }
 
@@ -185,7 +221,7 @@ public final class CliConfigurationParser {
             if (!root.isObject()) error("CONFIG_INVALID", "config", "Config must be a JSON object: " + file);
             root.fieldNames().forEachRemaining(name -> {
                 String key = CONFIG_ALIASES.getOrDefault(name, name);
-                if (!KNOWN.contains(key)) error("UNKNOWN_CONFIG_KEY", name, "Unknown config key: " + name);
+                if (!CONFIG_KEYS.contains(key)) error("UNKNOWN_CONFIG_KEY", name, "Unknown config key: " + name);
             });
             root.fields().forEachRemaining(entry -> {
                 String key = CONFIG_ALIASES.getOrDefault(entry.getKey(), entry.getKey());
@@ -234,6 +270,11 @@ public final class CliConfigurationParser {
         if (value == null || value.isBlank()) return null;
         try { return Integer.valueOf(value); }
         catch (NumberFormatException exception) { error("INVALID_VALUE", key, "Invalid integer: " + value); return null; }
+    }
+    private static int positiveInteger(Map<String, Object> v, String key) {
+        Integer value = integer(v, key);
+        if (value == null || value < 1) error("INVALID_VALUE", key, "Value must be a positive integer");
+        return value;
     }
     private static void proxy(Map<String, Object> v) {
         String host = string(v, "proxy-host");

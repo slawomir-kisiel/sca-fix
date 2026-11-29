@@ -21,7 +21,7 @@ public final class CliApplication {
         if (exitCode != 0) System.exit(exitCode);
     }
 
-    static int run(String[] args) {
+    public static int run(String[] args) {
         boolean verbose = contains(args, "--verbose");
         try {
             if (args == null || args.length == 0 || contains(args, "--help") || contains(args, "-h")) {

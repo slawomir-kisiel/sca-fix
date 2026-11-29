@@ -1,0 +1,81 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.app",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.external",
+      "artifactId" : "parent-parent-upgrade-fallback"
+    },
+    "currentVersion" : "1.0.0",
+    "targetVersion" : "1.1.0",
+    "strategy" : "UPGRADE_PARENT",
+    "finding" : {
+      "identifier" : "CVE-2026-1101",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "scafixfixture.app:app:1.0.0/0"
+    },
+    "pomSha256" : "ef34f9dcd085e91c0767a39c9b756b878774cbba0a157b4deff71d6215fc8dc5",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "sourceSection" : "DEPENDENCY_MANAGEMENT",
+      "sourceCoordinates" : "scafixfixture.external:parent-parent-upgrade-fallback",
+      "versionExpression" : "1.2.0",
+      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "affectedCves" : "CVE-2026-1101",
+      "occurrencePaths" : "scafixfixture.app:app:1.0.0/0",
+      "sourceOwnership" : "EXTERNAL_PARENT",
+      "propertyOwnership" : "UNKNOWN",
+      "editCurrentExpression" : "1.0.0",
+      "targetElements" : "/project/parent/version"
+    },
+    "errorMessage" : null
+  }, {
+    "project" : {
+      "groupId" : "scafixfixture.app",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
+    },
+    "currentVersion" : "1.2.0",
+    "targetVersion" : "1.3.0",
+    "strategy" : "CVE_OVERRIDE",
+    "finding" : {
+      "identifier" : "CVE-2026-1101",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "scafixfixture.app:app:1.0.0/0"
+    },
+    "pomSha256" : "ef34f9dcd085e91c0767a39c9b756b878774cbba0a157b4deff71d6215fc8dc5",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "sourceSection" : "DEPENDENCY_MANAGEMENT",
+      "sourceCoordinates" : "scafixfixture.external:parent-parent-upgrade-fallback",
+      "versionExpression" : "1.2.0",
+      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "affectedCves" : "CVE-2026-1101",
+      "occurrencePaths" : "scafixfixture.app:app:1.0.0/0",
+      "sourceOwnership" : "EXTERNAL_PARENT",
+      "propertyOwnership" : "UNKNOWN",
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.vulnerable.vulnerable-library",
+      "propertyName" : "cve-override.scafixfixture.vulnerable.vulnerable-library"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ ],
+  "errors" : [ ],
+  "status" : null
+}

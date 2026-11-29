@@ -1,0 +1,5 @@
+{
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json",
+    "name":  "PAR1"
+}

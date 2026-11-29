@@ -1,0 +1,21 @@
+{
+  "projectInfo": {
+    "name": "app",
+    "groupID": "com.example",
+    "artifactID": "app",
+    "version": "1.0.0",
+    "reportDate": "2026-01-01T00:00:00Z"
+  },
+  "scanInfo": {"engineVersion": "fixture"},
+  "dependencies": [
+    {
+      "fileName": "spring-core-6.1.14.jar",
+      "groupId": "org.springframework",
+      "artifactId": "spring-core",
+      "version": "6.1.14",
+      "vulnerabilities": [
+        {"name": "CVE-2026-0001", "severity": "HIGH", "cvssv3": {"baseScore": 7.5}}
+      ]
+    }
+  ]
+}

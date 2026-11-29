@@ -1,0 +1,5 @@
+{
+    "name":  "shared-property",
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json"
+}

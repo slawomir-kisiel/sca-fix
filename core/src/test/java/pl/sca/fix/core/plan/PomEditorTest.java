@@ -1,6 +1,7 @@
 package pl.sca.fix.core.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,6 +97,150 @@ class PomEditorTest {
         assertTrue(first.changed());
         assertTrue(!second.changed());
         assertEquals(first.changedContent(), second.changedContent());
+    }
+
+    @Test
+    void changesOnlyExternalParentVersion() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent>
+                        <groupId>org.example</groupId>
+                        <artifactId>platform</artifactId>
+                        <version>2.0.0</version>
+                    </parent>
+                    <version>1.0.0</version>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "UPGRADE_PARENT", "org.example", "platform",
+                "2.0.0", "2.1.0", null, null, null, null, null, Map.of(), null));
+
+        assertTrue(change.changed());
+        assertTrue(change.changedContent().contains("<version>2.1.0</version>"));
+        assertTrue(change.changedContent().contains("<version>1.0.0</version>"));
+    }
+
+    @Test
+    void upgradesImportedBomPropertyUsingExistingUpgradeParentStrategy() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <properties><platform.version>1.0.0</platform.version></properties>
+                    <dependencyManagement><dependencies><dependency>
+                        <groupId>org.example</groupId><artifactId>platform-bom</artifactId>
+                        <version>${platform.version}</version><type>pom</type><scope>import</scope>
+                    </dependency></dependencies></dependencyManagement>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "UPGRADE_PARENT", "org.example",
+                "platform-bom", "1.0.0", "1.1.0", "platform.version", null, null, null, null,
+                Map.of("editKind", "BOM", "editPropertyName", "platform.version"), null));
+
+        assertTrue(change.changed());
+        assertTrue(change.changedContent().contains("<platform.version>1.1.0</platform.version>"));
+        assertTrue(change.changedContent().contains("<version>${platform.version}</version>"));
+    }
+
+    @Test
+    void upgradesLiteralImportedBomVersionUsingExistingUpgradeParentStrategy() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <dependencyManagement><dependencies><dependency>
+                        <groupId>org.example</groupId><artifactId>platform-bom</artifactId>
+                        <version>1.0.0</version><type>pom</type><scope>import</scope>
+                    </dependency></dependencies></dependencyManagement>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "UPGRADE_PARENT", "org.example",
+                "platform-bom", "1.0.0", "1.1.0", null, null, null, null, null,
+                Map.of("editKind", "BOM"), null));
+
+        assertTrue(change.changed());
+        assertTrue(change.changedContent().contains("<version>1.1.0</version>"));
+        assertTrue(change.changedContent().contains("<scope>import</scope>"));
+    }
+
+    @Test
+    void createsOrUpdatesParentPropertyWithoutCveOverride() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent><groupId>org.example</groupId><artifactId>platform</artifactId><version>2.0.0</version></parent>
+                    <properties><shared.version>1.2.3</shared.version></properties>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "org.example",
+                "platform", "1.2.3", "1.4.0", "shared.version", null, null, null, null, Map.of(), null));
+
+        assertTrue(change.changed());
+        assertTrue(change.changedContent().contains("<shared.version>1.4.0</shared.version>"));
+        assertTrue(!change.changedContent().contains("cve-override"));
+    }
+
+    @Test
+    void validatesParentPropertyOverrideAgainstSourceProjectCoordinates() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent><groupId>com.coig.eflow</groupId><artifactId>eflow</artifactId><version>2.33</version></parent>
+                    <properties></properties>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "ch.qos.logback",
+                "logback-classic", "1.2.13", "1.6.8", "logback.version", null, null, null, null,
+                Map.of("sourceCoordinates", "com.coig.eflow:eflow:2.33"), null));
+
+        assertTrue(change.changed());
+        assertTrue(change.changedContent().contains("<logback.version>1.6.8</logback.version>"));
+    }
+
+    @Test
+    void removesParentPropertyForReviewOperation() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent><groupId>org.example</groupId><artifactId>platform</artifactId><version>2.0.0</version></parent>
+                    <properties><shared.version>1.0.0</shared.version><other>value</other></properties>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "org.example",
+                "platform", "1.0.0", "1.1.0", "shared.version", null, null, null, "REMOVE",
+                Map.of("localVersion", "1.0.0"), null));
+
+        assertTrue(change.changed());
+        assertTrue(!change.changedContent().contains("shared.version"));
+        assertTrue(change.changedContent().contains("<other>value</other>"));
+    }
+
+    @Test
+    void removesLocalPropertyUsingDedicatedStrategyAndChecksItsValue() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <properties><shared.version>2.0.0</shared.version><other>value</other></properties>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "REMOVE_PROPERTY", "g", "a",
+                "2.0.0", "2.1.0", "shared.version", null, null, null, "REMOVE",
+                Map.of("localPropertyValue", "2.0.0"), null));
+
+        assertTrue(change.changed());
+        assertFalse(change.changedContent().contains("shared.version"));
+        assertTrue(change.changedContent().contains("<other>value</other>"));
+
+        PomEditException mismatch = assertThrows(PomEditException.class, () -> editor().prepare(
+                new PomEditRequest(pom, "REMOVE_PROPERTY", "g", "a", "2.0.0", "2.1.0",
+                        "shared.version", null, null, null, "REMOVE",
+                        Map.of("localPropertyValue", "1.0.0"), null)));
+        assertEquals("PROPERTY_VALUE_MISMATCH", mismatch.issue().reason());
     }
 
     @Test

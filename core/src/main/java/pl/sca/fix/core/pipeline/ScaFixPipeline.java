@@ -3,11 +3,15 @@ package pl.sca.fix.core.pipeline;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Objects;
-import java.util.UUID;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,6 +24,8 @@ import pl.sca.fix.core.workspace.WorkspaceState;
 /** Coordinates the ordered CLI workflow and persists every stage transition. */
 public final class ScaFixPipeline {
     private static final Logger LOG = LoggerFactory.getLogger(ScaFixPipeline.class);
+    private static final DateTimeFormatter WORKSPACE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd");
+    private static final Set<String> RESERVED_WORKSPACE_IDS = new HashSet<>();
     private static final List<WorkspaceState.Stage> ORDER = List.of(
             WorkspaceState.Stage.DISCOVERY, WorkspaceState.Stage.MAVEN_ANALYSIS,
             WorkspaceState.Stage.REPORT, WorkspaceState.Stage.CORRELATION,
@@ -75,7 +81,8 @@ public final class ScaFixPipeline {
                         effectiveRequest.reportAvailable(), effectiveRequest.apply(), effectiveRequest.commit(),
                         effectiveRequest.push(), effectiveRequest.ignoreLocalChanges(), request.proxyHost(),
                         request.proxyPort(), request.proxyUsername(), request.proxyPassword(), request.disabledStrategies(),
-                        effectiveRequest.skipLibraries(), effectiveRequest.cveOverrideUpdateLevel());
+                        effectiveRequest.skipLibraries(), effectiveRequest.cveOverrideUpdateLevel(),
+                        effectiveRequest.parentPropertyOverrideStrategy(), effectiveRequest.upgradeAll());
             }
         } else {
             store.saveConfiguration(state.workspaceId(), PipelineConfiguration.from(request));
@@ -147,12 +154,25 @@ public final class ScaFixPipeline {
         if (request.mode() == PipelineMode.CONTINUE) return store.load(request.workspaceId());
         if (request.mode() == PipelineMode.RESTART) {
             WorkspaceState previous = store.load(request.workspaceId());
-            String id = request.workspaceId() + "-restart-" + UUID.randomUUID().toString().substring(0, 8);
+            String id = nextWorkspaceId();
             return initial(request, id, previous.workspaceId());
         }
         String id = request.workspaceId() == null || request.workspaceId().isBlank()
-                ? UUID.randomUUID().toString() : request.workspaceId();
+                ? nextWorkspaceId() : request.workspaceId();
         return initial(request, id, null);
+    }
+
+    private String nextWorkspaceId() {
+        synchronized (RESERVED_WORKSPACE_IDS) {
+            String date = LocalDate.ofInstant(clock.instant(), ZoneId.systemDefault()).format(WORKSPACE_DATE);
+            for (long sequence = 1; ; sequence++) {
+                String candidate = date + "." + sequence;
+                if (!RESERVED_WORKSPACE_IDS.contains(candidate) && !store.exists(candidate)) {
+                    RESERVED_WORKSPACE_IDS.add(candidate);
+                    return candidate;
+                }
+            }
+        }
     }
 
     private WorkspaceState initial(PipelineRequest request, String id, String restartedFrom) {
@@ -189,7 +209,7 @@ public final class ScaFixPipeline {
         if (request.reportAvailable()) result.addAll(List.of(WorkspaceState.Stage.REPORT,
                 WorkspaceState.Stage.CORRELATION));
         if (request.overrideReview()) result.add(WorkspaceState.Stage.OVERRIDE_REVIEW);
-        if (request.reportAvailable()) result.add(WorkspaceState.Stage.PLANNING);
+        if (request.reportAvailable() || request.upgradeAll()) result.add(WorkspaceState.Stage.PLANNING);
         if (request.apply()) result.add(WorkspaceState.Stage.APPLY);
         if (request.commit() || request.push()) result.add(WorkspaceState.Stage.PUBLISH);
         result.add(WorkspaceState.Stage.SUMMARY);

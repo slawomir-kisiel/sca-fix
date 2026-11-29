@@ -1,0 +1,5 @@
+{
+    "name":  "cascading-remove-property",
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json"
+}

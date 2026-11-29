@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "groupId": "org.springframework",
+  "artifactId": "spring-core",
+  "repositories": [
+    {
+      "url": "https://repo.maven.apache.org/maven2",
+      "status": "AVAILABLE",
+      "fetchedAt": "2026-01-01T00:00:00Z",
+      "releaseExpiresAt": "2099-01-01T00:00:00Z",
+      "snapshotExpiresAt": "2099-01-01T00:00:00Z",
+      "blockedUntil": null,
+      "versions": ["6.1.14", "6.1.15"],
+      "error": null
+    }
+  ]
+}

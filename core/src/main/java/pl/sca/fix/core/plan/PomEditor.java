@@ -40,6 +40,18 @@ public final class PomEditor {
             case "PROPERTY" -> replaceProperty(original, request);
             case "CVE_OVERRIDE" -> upsertOverride(original, request, indent);
             case "REMOVE_CVE_OVERRIDE" -> removeOverride(original, request);
+            case "REMOVE_PROPERTY" -> removeLocalProperty(original, request);
+            case "UPGRADE_PARENT" -> "BOM".equalsIgnoreCase(request.details().get("editKind"))
+                    ? request.details().get("editPropertyName") != null
+                            ? replaceProperty(original, new PomEditRequest(request.pomPath(), "PROPERTY",
+                                    request.groupId(), request.artifactId(), request.currentVersion(), request.targetVersion(),
+                                    request.details().get("editPropertyName"), null, null, null, null, request.details(),
+                                    request.expectedSha256()))
+                            : replaceDependencyVersion(original, new PomEditRequest(request.pomPath(), "DEPENDENCY_MANAGEMENT",
+                                    request.groupId(), request.artifactId(), request.currentVersion(), request.targetVersion(),
+                                    null, "import", "pom", null, null, request.details(), request.expectedSha256()), true)
+                    : replaceParentVersion(original, request);
+            case "PARENT_PROPERTY_OVERRIDE" -> upsertParentProperty(original, request, indent);
             default -> throw failure("UNSUPPORTED_STRATEGY", "Unsupported POM strategy: " + request.strategy());
         };
         boolean changedFlag = !original.equals(changed);
@@ -100,6 +112,76 @@ public final class PomEditor {
             throw failure("PROPERTY_VALUE_MISMATCH", "Expected property value " + request.currentVersion()
                     + " but found " + current + " for " + request.propertyName());
         return replaceElementText(xml, property, request.targetVersion());
+    }
+
+    private String replaceParentVersion(String xml, PomEditRequest request) {
+        ElementRange parent = section(xml, "parent", 0);
+        if (parent == null) throw failure("PARENT_NOT_FOUND", "Project parent not found in " + request.pomPath());
+        String groupId = elementText(xml, parent, "groupId");
+        String artifactId = elementText(xml, parent, "artifactId");
+        if (!request.groupId().equals(groupId) || !request.artifactId().equals(artifactId))
+            throw failure("PARENT_COORDINATES_MISMATCH", "Expected parent " + request.groupId() + ":"
+                    + request.artifactId() + " but found " + groupId + ":" + artifactId);
+        ElementRange version = child(xml, parent, "version");
+        if (version == null) throw failure("PARENT_VERSION_NOT_FOUND", "Parent version not found in " + request.pomPath());
+        String current = text(xml, version);
+        if (request.currentVersion() != null && !request.currentVersion().isBlank()
+                && !request.currentVersion().equals(current)) {
+            if (request.targetVersion() != null && request.targetVersion().equals(current)) return xml;
+            throw failure("CURRENT_PARENT_VERSION_MISMATCH", "Expected parent version " + request.currentVersion()
+                    + " but found " + current + " for " + request.groupId() + ":" + request.artifactId());
+        }
+        return replaceElementText(xml, version, request.targetVersion());
+    }
+
+    private String upsertParentProperty(String xml, PomEditRequest request, Indent indent) {
+        if (request.propertyName() == null || request.propertyName().isBlank())
+            throw failure("PROPERTY_NOT_FOUND", "Property name is required for PARENT_PROPERTY_OVERRIDE strategy");
+        validateParentCoordinates(xml, request);
+        if ("REMOVE".equalsIgnoreCase(request.operation())) return removeProperty(xml, request);
+        if (request.targetVersion() == null || request.targetVersion().isBlank())
+            throw failure("TARGET_VERSION_REQUIRED", "Target version is required for " + request.propertyName());
+        ElementRange properties = section(xml, "properties", 0);
+        if (properties == null) {
+            return insertBeforeProjectClose(xml, indent.line() + "<properties>" + indent.nl()
+                    + indent.line(2) + "<" + request.propertyName() + ">" + request.targetVersion()
+                    + "</" + request.propertyName() + ">" + indent.nl()
+                    + indent.line() + "</properties>" + indent.nl());
+        }
+        ElementRange existing = child(xml, properties, request.propertyName());
+        if (existing != null) return replaceElementText(xml, existing, request.targetVersion());
+        String property = indent.line(2) + "<" + request.propertyName() + ">" + request.targetVersion()
+                + "</" + request.propertyName() + ">" + indent.nl();
+        return insertAt(xml, insertionPoint(xml, properties.closeStart()), property);
+    }
+
+    private void validateParentCoordinates(String xml, PomEditRequest request) {
+        ElementRange parent = section(xml, "parent", 0);
+        if (parent == null) throw failure("PARENT_NOT_FOUND", "Project parent not found in " + request.pomPath());
+        String[] sourceCoordinates = request.details().getOrDefault("sourceCoordinates", "").split(":");
+        String expectedGroup = request.details().getOrDefault("parentGroupId",
+                sourceCoordinates.length >= 2 ? sourceCoordinates[0] : request.groupId());
+        String expectedArtifact = request.details().getOrDefault("parentArtifactId",
+                sourceCoordinates.length >= 2 ? sourceCoordinates[1] : request.artifactId());
+        String actualGroup = elementText(xml, parent, "groupId");
+        String actualArtifact = elementText(xml, parent, "artifactId");
+        if (!expectedGroup.equals(actualGroup) || !expectedArtifact.equals(actualArtifact))
+            throw failure("PARENT_COORDINATES_MISMATCH", "Expected parent " + expectedGroup + ":"
+                    + expectedArtifact + " but found " + actualGroup + ":" + actualArtifact);
+    }
+
+    private String removeProperty(String xml, PomEditRequest request) {
+        ElementRange properties = section(xml, "properties", 0);
+        if (properties == null) throw failure("PROPERTY_NOT_FOUND", "Properties section not found");
+        ElementRange property = child(xml, properties, request.propertyName());
+        if (property == null) throw failure("PROPERTY_NOT_FOUND", "Property not found: " + request.propertyName());
+        String current = text(xml, property);
+        if (request.currentVersion() != null && !request.currentVersion().isBlank()
+                && request.details().get("localVersion") != null
+                && !request.details().get("localVersion").equals(current))
+            throw failure("PROPERTY_VALUE_MISMATCH", "Expected property value "
+                    + request.details().get("localVersion") + " but found " + current);
+        return removeRange(xml, property);
     }
 
     private String upsertOverride(String xml, PomEditRequest request, Indent indent) {
@@ -171,6 +253,23 @@ public final class PomEditor {
             result = removeRange(result, property);
         }
         return result;
+    }
+
+    private String removeLocalProperty(String xml, PomEditRequest request) {
+        if (request.propertyName() == null || request.propertyName().isBlank())
+            throw failure("PROPERTY_NOT_FOUND", "Property name is required for REMOVE_PROPERTY strategy");
+        ElementRange properties = section(xml, "properties", 0);
+        if (properties == null) throw failure("PROPERTY_NOT_FOUND", "Properties section not found for " + request.propertyName());
+        List<ElementRange> matches = children(xml, properties, request.propertyName());
+        if (matches.isEmpty()) throw failure("PROPERTY_NOT_FOUND", "Property not found: " + request.propertyName());
+        if (matches.size() > 1) throw failure("AMBIGUOUS_DECLARATION", "More than one property matches: " + request.propertyName());
+        ElementRange property = matches.get(0);
+        String current = text(xml, property);
+        String expected = request.details().getOrDefault("localPropertyValue", request.currentVersion());
+        if (expected != null && !expected.isBlank() && !expected.equals(current))
+            throw failure("PROPERTY_VALUE_MISMATCH", "Expected property value " + expected
+                    + " but found " + current + " for " + request.propertyName());
+        return removeRange(xml, property);
     }
 
     private String dependencyXml(PomEditRequest request, String propertyName, Indent indent, int level) {

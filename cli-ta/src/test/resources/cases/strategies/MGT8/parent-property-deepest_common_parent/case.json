@@ -1,0 +1,5 @@
+{
+    "name":  "parent-property-deepest_common_parent",
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json"
+}

@@ -32,7 +32,8 @@ public class WorkspaceConfigurationService {
                 configuration.analysisProjects(), configuration.editableProjects(), configuration.updateLevel(),
                 configuration.cveOverrideUpdateLevel(), configuration.ambiguousStrategy(),
                 configuration.skipLibraries(), configuration.disabledStrategies(), configuration.proxyHost(),
-                configuration.proxyPort(), configuration.mavenRepositories(), configuration.ignoreLocalChanges());
+                configuration.proxyPort(), configuration.mavenRepositories(), configuration.ignoreLocalChanges(),
+                configuration.parentPropertyOverrideStrategy());
         try {
             configurations.save(new WorkspaceConfigurationEntity(workspaceId, mapper.writeValueAsString(normalized),
                     Instant.now()));
@@ -48,7 +49,8 @@ public class WorkspaceConfigurationService {
         return update(workspaceId, new WorkspaceConfiguration(current.schemaVersion(), analysisProjects,
                 editableProjects, current.updateLevel(), current.cveOverrideUpdateLevel(),
                 current.ambiguousStrategy(), current.skipLibraries(), current.disabledStrategies(),
-                current.proxyHost(), current.proxyPort(), current.mavenRepositories(), current.ignoreLocalChanges()));
+                current.proxyHost(), current.proxyPort(), current.mavenRepositories(), current.ignoreLocalChanges(),
+                current.parentPropertyOverrideStrategy()));
     }
 
     public byte[] export(UUID workspaceId) {

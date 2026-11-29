@@ -3,6 +3,7 @@ package pl.sca.fix.cli;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.report.UpdateLevel;
 
 /** Immutable, validated CLI input. It contains no backend or Spring types. */
@@ -39,7 +40,47 @@ public record CliConfiguration(
         String nvdApiServerId,
         String ossIndexServerId,
         String dependencyCheckVersion,
-        String reportFormat) {
+        String reportFormat,
+        ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
+        int threads,
+        CliResultMode resultMode,
+        boolean upgradeAll) {
+    public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
+                            List<String> projects, String reportSource, String reportInput, String reportOutput,
+                            String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
+                            boolean ignoreLocalChanges, boolean commit, String pushBranch, boolean overrideReview,
+                            String configFile, Path workspaceRoot, Path pomsRoot, boolean verbose,
+                            String proxyHost, Integer proxyPort, String proxyUsername, String proxyPassword,
+                            boolean apply, List<String> disabledStrategies, List<String> skipLibraries,
+                            UpdateLevel cveOverrideUpdateLevel, String nvdApiKey, String nvdApiServerId,
+                            String ossIndexServerId, String dependencyCheckVersion, String reportFormat,
+                            ParentPropertyOverrideStrategy parentPropertyOverrideStrategy) {
+        this(command, scanMode, workspaceId, repository, projects, reportSource, reportInput, reportOutput,
+                plan, updateLevel, ambiguousStrategy, versionInfoTtl, ignoreLocalChanges, commit, pushBranch,
+                overrideReview, configFile, workspaceRoot, pomsRoot, verbose, proxyHost, proxyPort,
+                proxyUsername, proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
+                nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
+                parentPropertyOverrideStrategy, 1, CliResultMode.SUCCESS, false);
+    }
+
+    public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
+                            List<String> projects, String reportSource, String reportInput, String reportOutput,
+                            String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
+                            boolean ignoreLocalChanges, boolean commit, String pushBranch, boolean overrideReview,
+                            String configFile, Path workspaceRoot, Path pomsRoot, boolean verbose,
+                            String proxyHost, Integer proxyPort, String proxyUsername, String proxyPassword,
+                            boolean apply, List<String> disabledStrategies, List<String> skipLibraries,
+                            UpdateLevel cveOverrideUpdateLevel, String nvdApiKey, String nvdApiServerId,
+                            String ossIndexServerId, String dependencyCheckVersion, String reportFormat,
+                            ParentPropertyOverrideStrategy parentPropertyOverrideStrategy, int threads) {
+        this(command, scanMode, workspaceId, repository, projects, reportSource, reportInput, reportOutput,
+                plan, updateLevel, ambiguousStrategy, versionInfoTtl, ignoreLocalChanges, commit, pushBranch,
+                overrideReview, configFile, workspaceRoot, pomsRoot, verbose, proxyHost, proxyPort,
+                proxyUsername, proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
+                nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
+                parentPropertyOverrideStrategy, threads, CliResultMode.SUCCESS, false);
+    }
+
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
                             List<String> projects, String reportSource, String reportInput, String reportOutput,
                             String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
@@ -48,7 +89,8 @@ public record CliConfiguration(
         this(command, scanMode, workspaceId, repository, projects, reportSource, reportInput, reportOutput, plan,
                 updateLevel, ambiguousStrategy, versionInfoTtl, ignoreLocalChanges, commit, pushBranch,
                 overrideReview, configFile, workspaceRoot, pomsRoot, verbose, null, null, null, null, false, List.of(), List.of(), UpdateLevel.PATCH,
-                null, "nvd", "ossindex", "12.1.9", "json");
+                null, "nvd", "ossindex", "12.1.9", "json", ParentPropertyOverrideStrategy.PROJECT, 1,
+                CliResultMode.SUCCESS, false);
     }
 
     public CliConfiguration {
@@ -69,5 +111,9 @@ public record CliConfiguration(
         ossIndexServerId = ossIndexServerId == null || ossIndexServerId.isBlank() ? "ossindex" : ossIndexServerId.trim();
         dependencyCheckVersion = dependencyCheckVersion == null || dependencyCheckVersion.isBlank() ? "12.1.9" : dependencyCheckVersion.trim();
         reportFormat = reportFormat == null || reportFormat.isBlank() ? "json" : reportFormat.trim();
+        parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
+                ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
+        resultMode = resultMode == null ? CliResultMode.SUCCESS : resultMode;
+        if (threads < 1) throw new IllegalArgumentException("threads must be at least 1");
     }
 }

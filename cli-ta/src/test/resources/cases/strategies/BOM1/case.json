@@ -1,0 +1,5 @@
+{
+  "name": "BOM1",
+  "configuration": "../../../configurations/scan-minor.json",
+  "expectedPlan": "expected-plan.json"
+}

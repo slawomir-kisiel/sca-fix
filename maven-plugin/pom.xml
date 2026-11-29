@@ -6,12 +6,23 @@
     <parent>
         <groupId>pl.sca</groupId>
         <artifactId>sca-fix-tool</artifactId>
-        <version>0.1.2</version>
+        <version>0.2.0</version>
     </parent>
     <artifactId>sca-fix-maven-plugin</artifactId>
     <packaging>maven-plugin</packaging>
     <name>SCA-fix-tool Maven Plugin</name>
     <dependencies>
+        <dependency>
+            <groupId>pl.sca</groupId>
+            <artifactId>sca-fix-cli</artifactId>
+            <version>${project.version}</version>
+            <exclusions>
+                <exclusion>
+                    <groupId>ch.qos.logback</groupId>
+                    <artifactId>logback-classic</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
         <dependency>
             <groupId>pl.sca</groupId>
             <artifactId>sca-fix-core</artifactId>
@@ -21,6 +32,7 @@
             <groupId>org.apache.maven</groupId>
             <artifactId>maven-plugin-api</artifactId>
             <version>3.9.9</version>
+            <scope>provided</scope>
         </dependency>
         <dependency>
             <groupId>org.apache.maven.plugin-tools</groupId>

@@ -31,7 +31,8 @@ public final class VersionRecommendationPreview {
                 .readValue(java.nio.file.Files.readAllBytes(versionsPath), VersionCacheDocument.class);
         Map<String, VersionCacheDocument.VersionEntry> entries = new LinkedHashMap<>();
         for (VersionCacheDocument.RepositoryState repository : document.repositories()) {
-            for (String version : repository.versions()) {
+            for (String version : java.util.stream.Stream.concat(repository.releases().versions().stream(),
+                    repository.snapshots().versions().stream()).toList()) {
                 VersionCacheDocument.VersionEntry previous = entries.get(version);
                 List<String> repositories = new ArrayList<>(previous == null ? List.of() : previous.repositoryUrls());
                 if (!repositories.contains(repository.url())) repositories.add(repository.url());

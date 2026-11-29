@@ -1,0 +1,44 @@
+{
+    "projectInfo":  {
+                        "name":  "app",
+                        "groupID":  "scafixfixture.local",
+                        "artifactID":  "app",
+                        "version":  "1.0.0",
+                        "reportDate":  "2026-01-01T00:00:00Z"
+                    },
+    "scanInfo":  {
+                     "engineVersion":  "fixture"
+                 },
+    "dependencies":  [
+                         {
+                             "fileName":  "vulnerable-library-1.2.0.pom",
+                             "groupId":  "scafixfixture.vulnerable",
+                             "artifactId":  "vulnerable-library",
+                             "version":  "1.2.0",
+                             "vulnerabilities":  [
+                                                     {
+                                                         "name":  "CVE-2026-1102",
+                                                         "severity":  "HIGH",
+                                                         "cvssv3":  {
+                                                                        "baseScore":  7.5
+                                                                    }
+                                                     }
+                                                 ]
+                         },
+                         {
+                             "fileName":  "vulnerable-helper-1.2.0.pom",
+                             "groupId":  "scafixfixture.vulnerable",
+                             "artifactId":  "vulnerable-helper",
+                             "version":  "1.2.0",
+                             "vulnerabilities":  [
+                                                     {
+                                                         "name":  "CVE-2026-1103",
+                                                         "severity":  "HIGH",
+                                                         "cvssv3":  {
+                                                                        "baseScore":  7.5
+                                                                    }
+                                                     }
+                                                 ]
+                         }
+                     ]
+}

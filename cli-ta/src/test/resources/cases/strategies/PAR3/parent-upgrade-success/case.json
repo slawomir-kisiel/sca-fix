@@ -1,0 +1,5 @@
+{
+    "name":  "parent-upgrade-success",
+    "configuration":  "configuration.json",
+    "expectedPlan":  "expected-plan.json"
+}

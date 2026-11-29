@@ -3,7 +3,6 @@ package pl.sca.fix.core.plan;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -111,10 +110,9 @@ public final class PlanApplyService {
             throw global("BASE_COMMIT_MISMATCH", "Expected commit " + plan.repository().commitSha() + " but found " + status.commitSha());
         if (!ignoreLocalChanges && !status.clean())
             throw global("WORKTREE_DIRTY", "Repository has local changes: " + status.changedFiles());
-        Set<Path> checked = new HashSet<>();
         for (PlanItem item : plan.items()) {
             Path pom = resolvePom(repository, item);
-            if (checked.add(pom) && !item.pomSha256().equalsIgnoreCase(files.sha256(pom)))
+            if (!item.pomSha256().equalsIgnoreCase(files.sha256(pom)))
                 throw global("POM_HASH_MISMATCH", "itemId=" + item.itemId() + " POM hash does not match: " + pom);
         }
     }

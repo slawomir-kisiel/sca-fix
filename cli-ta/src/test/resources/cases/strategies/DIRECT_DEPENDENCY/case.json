@@ -1,0 +1,5 @@
+﻿{
+  "name": "DIRECT_DEPENDENCY",
+  "configuration": "../../../configurations/scan-minor.json",
+  "expectedPlan": "expected-plan.json"
+}

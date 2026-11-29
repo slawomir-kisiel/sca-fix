@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -43,7 +45,7 @@ class VersionCacheServiceTest {
         };
         VersionCacheService service = service(client, clock, Duration.ofMinutes(10));
         List<MavenRepositorySpec> repositories = List.of(
-                new MavenRepositorySpec("central", "https://repo.example/maven", true, true),
+                new MavenRepositorySpec("central", "https://repo.example/maven", true, true, "cache-user", "cache-secret"),
                 new MavenRepositorySpec("duplicate", "https://repo.example/maven/", true, true));
 
         VersionCacheResult first = service.findVersions("org.example", "library", repositories,
@@ -61,6 +63,8 @@ class VersionCacheServiceTest {
         String persisted = Files.readString(cacheFile);
         assertFalse(persisted.contains("repositoryUrls"));
         assertFalse(persisted.contains("\"kind\""));
+        assertFalse(persisted.contains("cache-user"));
+        assertFalse(persisted.contains("cache-secret"));
     }
 
     @Test
@@ -103,6 +107,133 @@ class VersionCacheServiceTest {
                 VersionInfoTtl.parse("R1m,S10m"), Duration.ofSeconds(1));
         assertFalse(refreshed.fromCache());
         assertEquals(2, calls.get());
+    }
+
+    @Test
+    void refreshesSnapshotsWithoutResettingReleaseTtlAndSurvivesServiceRecreation() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-22T12:00:00Z"));
+        AtomicInteger calls = new AtomicInteger();
+        VersionRepositoryClientPort client = request -> {
+            int call = calls.incrementAndGet();
+            return new VersionLookupResult(List.of("1." + call, "1." + call + "-SNAPSHOT"), request.repositoryUrl());
+        };
+        List<MavenRepositorySpec> repositories = List.of(
+                new MavenRepositorySpec("central", "https://repo.example", true, true));
+        VersionInfoTtl ttl = VersionInfoTtl.parse("R1d,S10m");
+        VersionCacheService service = service(client, clock, Duration.ofMinutes(10));
+
+        VersionCacheResult initial = service.findVersions("org.example", "library", repositories, ttl, Duration.ofSeconds(1));
+        clock.advance(Duration.ofMinutes(11));
+        VersionCacheService recreatedService = service(client, clock, Duration.ofMinutes(10));
+        VersionCacheResult refreshed = recreatedService.findVersions("org.example", "library", repositories, ttl, Duration.ofSeconds(1));
+
+        assertEquals(2, calls.get());
+        assertEquals(List.of("1.2-SNAPSHOT", "1.1"),
+                refreshed.versions().stream().map(VersionCacheDocument.VersionEntry::version).toList());
+        assertEquals(initial.versions().stream().filter(v -> "RELEASE".equals(v.kind())).toList(),
+                refreshed.versions().stream().filter(v -> "RELEASE".equals(v.kind())).toList());
+        assertFalse(refreshed.fromCache());
+    }
+
+    @Test
+    void refreshesReleasesWithoutResettingFreshSnapshotTtl() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-22T12:00:00Z"));
+        AtomicInteger calls = new AtomicInteger();
+        VersionRepositoryClientPort client = request -> {
+            int call = calls.incrementAndGet();
+            return new VersionLookupResult(List.of("1." + call, "1." + call + "-SNAPSHOT"), request.repositoryUrl());
+        };
+        List<MavenRepositorySpec> repositories = List.of(
+                new MavenRepositorySpec("central", "https://repo.example", true, true));
+        VersionInfoTtl ttl = VersionInfoTtl.parse("R10m,S1d");
+        VersionCacheService service = service(client, clock, Duration.ofMinutes(10));
+        service.findVersions("org.example", "library", repositories, ttl, Duration.ofSeconds(1));
+        Path cacheFile = temporaryDirectory.resolve("org.example/library/versions.json");
+        JsonNode before = new ObjectMapper().readTree(Files.readAllBytes(cacheFile));
+
+        clock.advance(Duration.ofMinutes(11));
+        VersionCacheResult refreshed = service.findVersions("org.example", "library", repositories, ttl, Duration.ofSeconds(1));
+        JsonNode after = new ObjectMapper().readTree(Files.readAllBytes(cacheFile));
+
+        assertEquals(2, calls.get());
+        assertEquals("1.2", refreshed.versions().stream().filter(v -> "RELEASE".equals(v.kind()))
+                .map(VersionCacheDocument.VersionEntry::version).findFirst().orElseThrow());
+        assertEquals("1.1-SNAPSHOT", refreshed.versions().stream().filter(v -> "SNAPSHOT".equals(v.kind()))
+                .map(VersionCacheDocument.VersionEntry::version).findFirst().orElseThrow());
+        assertEquals(before.at("/repositories/0/snapshots/expiresAt"), after.at("/repositories/0/snapshots/expiresAt"));
+        assertEquals(before.at("/repositories/0/snapshots/versions"), after.at("/repositories/0/snapshots/versions"));
+    }
+
+    @Test
+    void preservesStaleVersionsAndFreshOtherKindWhenRefreshFails() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-22T12:00:00Z"));
+        AtomicInteger calls = new AtomicInteger();
+        VersionRepositoryClientPort client = request -> {
+            if (calls.incrementAndGet() > 1) throw new PortException(PortException.Kind.IO, "offline");
+            return new VersionLookupResult(List.of("1.0", "1.0-SNAPSHOT"), request.repositoryUrl());
+        };
+        List<MavenRepositorySpec> repositories = List.of(
+                new MavenRepositorySpec("central", "https://repo.example", true, true));
+        VersionCacheService service = service(client, clock, Duration.ofMinutes(10));
+        service.findVersions("org.example", "library", repositories, VersionInfoTtl.parse("R1d,S10m"), Duration.ofSeconds(1));
+        clock.advance(Duration.ofMinutes(11));
+
+        VersionCacheResult stale = service.findVersions("org.example", "library", repositories,
+                VersionInfoTtl.parse("R1d,S10m"), Duration.ofSeconds(1));
+
+        assertEquals(2, calls.get());
+        assertEquals(List.of("1.0", "1.0-SNAPSHOT"), stale.versions().stream()
+                .map(VersionCacheDocument.VersionEntry::version).sorted().toList());
+        assertTrue(stale.warnings().stream().anyMatch(w -> w.contains("central SNAPSHOT") && w.contains("IO")));
+    }
+
+    @Test
+    void migratesLegacyCacheAndKeepsRecoverableData() throws Exception {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-22T12:00:00Z"));
+        Path cacheFile = temporaryDirectory.resolve("org.example/library/versions.json");
+        Files.createDirectories(cacheFile.getParent());
+        Files.writeString(cacheFile, """
+                {"schemaVersion":1,"groupId":"org.example","artifactId":"library","repositories":[
+                  {"url":"https://repo.example","status":"AVAILABLE","fetchedAt":"2026-11-22T11:00:00Z",
+                   "releaseExpiresAt":"2026-11-23T12:00:00Z","snapshotExpiresAt":"2026-11-22T12:10:00Z",
+                   "blockedUntil":null,"versions":["1.0","1.0-SNAPSHOT"],"error":null}]}
+                """);
+        AtomicInteger calls = new AtomicInteger();
+        VersionRepositoryClientPort client = request -> {
+            calls.incrementAndGet();
+            return new VersionLookupResult(List.of("2.0", "2.0-SNAPSHOT"), request.repositoryUrl());
+        };
+
+        VersionCacheResult result = service(client, clock, Duration.ofMinutes(10)).findVersions(
+                "org.example", "library", List.of(new MavenRepositorySpec("central", "https://repo.example", true, true)),
+                VersionInfoTtl.parse("R1d,S10m"), Duration.ofSeconds(1));
+        JsonNode migrated = new ObjectMapper().readTree(Files.readAllBytes(cacheFile));
+
+        assertEquals(0, calls.get());
+        assertTrue(result.fromCache());
+        assertEquals(2, migrated.path("schemaVersion").asInt());
+        assertTrue(migrated.at("/repositories/0/releases/versions").toString().contains("1.0"));
+        assertTrue(migrated.at("/repositories/0/snapshots/versions").toString().contains("1.0-SNAPSHOT"));
+    }
+
+    @Test
+    void cachesSnapshotOnlyRepository() {
+        AtomicInteger calls = new AtomicInteger();
+        VersionRepositoryClientPort client = request -> {
+            calls.incrementAndGet();
+            return new VersionLookupResult(List.of("1.0", "1.0-SNAPSHOT"), request.repositoryUrl());
+        };
+        VersionCacheService service = service(client, new FixedClock(Instant.parse("2026-11-22T12:00:00Z")),
+                Duration.ofMinutes(10));
+        List<MavenRepositorySpec> repositories = List.of(
+                new MavenRepositorySpec("snapshots", "https://repo.example/snapshots", false, true));
+
+        VersionCacheResult result = service.findVersions("org.example", "library", repositories,
+                VersionInfoTtl.defaults(), Duration.ofSeconds(1));
+
+        assertEquals(1, calls.get());
+        assertEquals(List.of("1.0-SNAPSHOT"), result.versions().stream()
+                .map(VersionCacheDocument.VersionEntry::version).toList());
     }
 
     private VersionCacheService service(VersionRepositoryClientPort client, ClockPort clock, Duration blocked) {

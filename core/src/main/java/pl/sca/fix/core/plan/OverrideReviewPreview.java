@@ -34,23 +34,25 @@ public final class OverrideReviewPreview {
         List<PlanningProject> projects = mapper.readValue(
                 Files.readAllBytes(Path.of(options.get("effective-poms"))), new TypeReference<>() { });
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
-        MavenPort maven = new MavenProcessAdapter(new SystemProcessRunner(), new NioFileSystemAdapter(),
+        MavenPort maven = new MavenProcessAdapter(new SystemProcessRunner(hasFlag(args, "verbose")), new NioFileSystemAdapter(),
                 MavenToolConfiguration.defaults(windows));
-        OverrideReviewResult result = new OverrideReviewService(new NioFileSystemAdapter(), maven,
-                Path.of(options.getOrDefault("probe-output", "target/scafix/override-review")))
-                .review(projects, repository, options.get("commit-sha"),
-                        UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
+        PlanningService planner = new PlanningService(new NioFileSystemAdapter(), maven,
+                Path.of(options.getOrDefault("probe-output", "target/scafix/override-review")));
+        PlanningOverrideReviewResult review = planner.reviewOverrides(projects, List.of(), Map.of(), repository,
+                options.get("commit-sha"), UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
+        AutomaticPlanningResult result = planner.reviewOnly(review, repository, options.get("commit-sha"),
+                UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();
         Files.createDirectories(output.getParent());
         Files.write(output, new PlanDocumentJsonCodec().write(result.plan()));
-        long redundant = result.entries().stream().filter(item -> item.status() == OverrideReviewStatus.REDUNDANT).count();
-        long keep = result.entries().stream().filter(item -> item.status() == OverrideReviewStatus.KEEP).count();
-        long review = result.entries().stream().filter(item -> item.status() == OverrideReviewStatus.REVIEW_REQUIRED).count();
-        long inconclusive = result.entries().stream().filter(item -> item.status() == OverrideReviewStatus.INCONCLUSIVE).count();
-        return "overrides: " + result.entries().size() + '\n'
+        long redundant = review.entries().stream().filter(item -> item.status() == OverrideReviewStatus.REDUNDANT).count();
+        long keep = review.entries().stream().filter(item -> item.status() == OverrideReviewStatus.KEEP).count();
+        long needsReview = review.entries().stream().filter(item -> item.status() == OverrideReviewStatus.REVIEW_REQUIRED).count();
+        long inconclusive = review.entries().stream().filter(item -> item.status() == OverrideReviewStatus.INCONCLUSIVE).count();
+        return "overrides: " + review.entries().size() + '\n'
                 + "redundant: " + redundant + '\n'
                 + "keep: " + keep + '\n'
-                + "reviewRequired: " + review + '\n'
+                + "reviewRequired: " + needsReview + '\n'
                 + "inconclusive: " + inconclusive + '\n'
                 + "planItems: " + result.plan().items().size() + '\n'
                 + "output: " + output + '\n';

@@ -1,6 +1,7 @@
 package pl.sca.fix.core.pipeline;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -19,6 +20,7 @@ import pl.sca.fix.core.port.WorkspaceStorePort;
 import pl.sca.fix.core.report.UpdateLevel;
 import pl.sca.fix.core.workspace.WorkspaceState;
 import pl.sca.fix.core.pipeline.PipelineConfiguration;
+import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 
 class ScaFixPipelineTest {
     private static final Path REPOSITORY = Path.of("checkout");
@@ -59,6 +61,22 @@ class ScaFixPipelineTest {
     }
 
     @Test
+    void generatesSortableDateAndSequenceWorkspaceIds() {
+        MemoryStore store = new MemoryStore();
+        ScaFixPipeline pipeline = new ScaFixPipeline(store, (stage, state) -> PipelineStageResult.completed(),
+                new FakeGit(), fixedClock());
+
+        WorkspaceState first = pipeline.run(request(PipelineMode.NEW, null, false, true));
+        WorkspaceState second = pipeline.run(request(PipelineMode.NEW, null, false, true));
+
+        assertTrue(first.workspaceId().matches("20261122\\.\\d+"));
+        assertTrue(second.workspaceId().matches("20261122\\.\\d+"));
+        assertNotEquals(first.workspaceId(), second.workspaceId());
+        assertEquals(first.workspaceId().substring(0, first.workspaceId().indexOf('.')),
+                second.workspaceId().substring(0, second.workspaceId().indexOf('.')));
+    }
+
+    @Test
     void continueSkipsCompletedStages() {
         MemoryStore store = new MemoryStore();
         ScaFixPipeline first = new ScaFixPipeline(store, (stage, state) -> PipelineStageResult.completed(),
@@ -95,6 +113,23 @@ class ScaFixPipelineTest {
 
         assertEquals(WorkspaceState.Status.COMPLETED, result.status());
         assertTrue(stages.isEmpty(), "continue should use the completed stages from the saved configuration");
+    }
+
+    @Test
+    void persistsParentPropertyOverrideStrategyWithWorkspaceConfiguration() {
+        MemoryStore store = new MemoryStore();
+        PipelineRequest configured = new PipelineRequest("ws-parent-strategy", REPOSITORY,
+                Path.of("workspaces"), Path.of("poms"), List.of("*"), UpdateLevel.MINOR, PipelineMode.NEW,
+                false, true, false, false, false, false, null, null, null, null, List.of(), List.of(),
+                UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT);
+
+        new ScaFixPipeline(store, (stage, state) -> PipelineStageResult.completed(), new FakeGit(), fixedClock())
+                .run(configured);
+
+        PipelineConfiguration saved = store.configurations.get("ws-parent-strategy");
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT, saved.parentPropertyOverrideStrategy());
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT,
+                saved.toRequest("ws-parent-strategy", PipelineMode.CONTINUE).parentPropertyOverrideStrategy());
     }
 
     private static PipelineRequest request(PipelineMode mode, String workspaceId,

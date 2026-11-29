@@ -5,6 +5,8 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.report.UpdateLevel;
@@ -12,6 +14,7 @@ import pl.sca.fix.core.report.UpdateLevel;
 /** Selects the highest newer version allowed by the configured update level. */
 public final class VersionRecommendationService {
     private static final Logger LOG = LoggerFactory.getLogger(VersionRecommendationService.class);
+    private final Map<RecommendationKey, VersionRecommendation> cache = new ConcurrentHashMap<>();
 
     public VersionRecommendation recommend(String groupId, String artifactId, String currentVersion,
                                            List<VersionCacheDocument.VersionEntry> candidates,
@@ -20,7 +23,18 @@ public final class VersionRecommendationService {
         requireText(artifactId, "artifactId");
         requireText(currentVersion, "currentVersion");
         UpdateLevel level = requestedLevel == null ? UpdateLevel.MINOR : requestedLevel;
-        List<VersionCacheDocument.VersionEntry> unique = uniqueCandidates(candidates);
+        List<String> candidateSignature = candidates == null ? List.of()
+                : candidates.stream().map(candidate -> candidate == null ? null : candidate.version()).toList();
+        RecommendationKey key = new RecommendationKey(groupId, artifactId, currentVersion, level,
+                candidateSignature);
+        return cache.computeIfAbsent(key, ignored -> calculate(groupId, artifactId, currentVersion, level,
+                uniqueCandidates(candidates)));
+    }
+
+    private VersionRecommendation calculate(String groupId, String artifactId, String currentVersion,
+                                            UpdateLevel level,
+                                            List<VersionCacheDocument.VersionEntry> unique) {
+        long started = System.nanoTime();
         LOG.info("Starting version recommendation artifact={}:{} currentVersion={} level={} candidateCount={}",
                 groupId, artifactId, currentVersion, level, unique.size());
 
@@ -38,11 +52,15 @@ public final class VersionRecommendationService {
                 .map(entry -> new VersionRejection(entry.getKey(), reasonText(entry.getKey()),
                         entry.getValue().stream().sorted(new MavenVersionComparator().reversed()).toList()))
                 .toList();
-        LOG.info("Finished version recommendation artifact={}:{} recommendedVersion={} rejectedCount={}",
-                groupId, artifactId, recommendation, unique.size() - eligible.size());
+        LOG.info("Finished version recommendation artifact={}:{} recommendedVersion={} rejectedCount={} elapsedMs={}",
+                groupId, artifactId, recommendation, unique.size() - eligible.size(),
+                Duration.ofNanos(System.nanoTime() - started).toMillis());
         return new VersionRecommendation(groupId, artifactId, currentVersion, level,
                 recommendation, eligible, rejections);
     }
+
+    private record RecommendationKey(String groupId, String artifactId, String currentVersion,
+                                     UpdateLevel level, List<String> candidates) { }
 
     private static List<VersionCacheDocument.VersionEntry> uniqueCandidates(
             List<VersionCacheDocument.VersionEntry> candidates) {

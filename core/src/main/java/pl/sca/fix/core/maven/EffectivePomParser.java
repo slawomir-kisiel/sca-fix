@@ -103,7 +103,14 @@ public final class EffectivePomParser {
         EffectivePom.VersionLocation actual = location == null ? versionLocation(element, versionElement) : location;
         return new EffectivePom.Dependency(text(element, "groupId"), text(element, "artifactId"),
                 text(element, "version"), text(element, "scope"), text(element, "type"),
-                text(element, "classifier"), actual);
+                text(element, "classifier"), actual, propertyName(versionElement));
+    }
+
+    private static String propertyName(Element version) {
+        if (version == null) return null;
+        java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("^\\$\\{([^}]+)}$").matcher(version.getTextContent().trim());
+        return matcher.matches() ? matcher.group(1).trim() : null;
     }
 
     private EffectivePom.VersionLocation versionLocation(Element parent, Element version) {

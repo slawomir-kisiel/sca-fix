@@ -1,0 +1,12 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ ],
+  "warnings" : [ {
+    "reason" : "VERSION_SOURCE_UNRESOLVED",
+    "message" : "projectId=scafixfixture.local:app:1.0.0 library=scafixfixture.vulnerable:vulnerable-library:1.2.0 reason=COMPLEX_VERSION_EXPRESSION"
+  } ],
+  "errors" : [ ],
+  "status" : null
+}

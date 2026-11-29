@@ -1,0 +1,12 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ ],
+  "warnings" : [ {
+    "reason" : "NO_UPDATE_AVAILABLE",
+    "message" : "property=library.version source=scafixfixture.external:parent-mgt9 affectedLibraries=[scafixfixture.other:other-library:1.2.0, scafixfixture.vulnerable:vulnerable-library:1.2.0]"
+  } ],
+  "errors" : [ ],
+  "status" : null
+}

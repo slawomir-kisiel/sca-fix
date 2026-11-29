@@ -7,7 +7,7 @@
     <parent>
         <groupId>pl.sca</groupId>
         <artifactId>sca-fix-tool</artifactId>
-        <version>0.1.2</version>
+        <version>0.2.0</version>
     </parent>
 
     <artifactId>sca-fix-core</artifactId>

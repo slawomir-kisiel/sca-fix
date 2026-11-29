@@ -11,10 +11,10 @@
     </parent>
     <groupId>pl.sca</groupId>
     <artifactId>sca-fix-ui-backend</artifactId>
-    <version>0.1.2</version>
+    <version>0.2.0</version>
     <properties>
         <java.version>21</java.version>
-        <core.version>0.1.2</core.version>
+        <core.version>0.2.0</core.version>
         <frontend.skip>false</frontend.skip>
         <frontend.node.version>v22.14.0</frontend.node.version>
         <frontend.npm.version>10.9.2</frontend.npm.version>

@@ -107,11 +107,12 @@ public final class MavenProcessAdapter implements MavenPort {
         }
         if (result.timedOut()) {
             throw new PortException(PortException.Kind.TIMEOUT,
-                    "Maven command timed out: " + safeDisplayCommand(request));
+                    "Maven command timed out: " + safeDisplayCommand(request) + processOutput(result));
         }
         if (result.exitCode() != 0) {
             throw new PortException(PortException.Kind.PROCESS_FAILED,
-                    "Maven command failed exitCode=" + result.exitCode() + ": " + safeDisplayCommand(request));
+                    "Maven command failed exitCode=" + result.exitCode() + ": " + safeDisplayCommand(request)
+                            + processOutput(result));
         }
         return new MavenExecutionResult(result, outputFile);
     }
@@ -147,6 +148,17 @@ public final class MavenProcessAdapter implements MavenPort {
 
     private static String safeDisplayCommand(ProcessRequest request) {
         return request.displayCommand().replaceAll("(?i)(-DnvdApiKey=)[^\\s]+", "$1***");
+    }
+
+    private static String processOutput(ProcessResult result) {
+        String output = java.util.stream.Stream.of(result.stdout(), result.stderr())
+                .filter(value -> !value.isBlank()).distinct()
+                .collect(java.util.stream.Collectors.joining(System.lineSeparator())).trim();
+        if (output.isEmpty()) return "";
+        output = output.replaceAll("(?i)(-DnvdApiKey=)[^\\s]+", "$1***");
+        int maximumLength = 4000;
+        if (output.length() > maximumLength) output = "..." + output.substring(output.length() - maximumLength);
+        return System.lineSeparator() + "Maven output:" + System.lineSeparator() + output;
     }
 
     private static String absolute(Path path) {

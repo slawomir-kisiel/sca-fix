@@ -1,0 +1,45 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.app",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
+    },
+    "currentVersion" : "1.2.0",
+    "targetVersion" : "1.3.0",
+    "strategy" : "DEPENDENCY_MANAGEMENT",
+    "finding" : {
+      "identifier" : "CVE-2026-1001",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "scafixfixture.app:app:1.0.0/0"
+    },
+    "pomSha256" : "9f8a3538f941996c75aa1084268c90448243e81cabe5cee704f6f597f142d8bb",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "sourceSection" : "DEPENDENCY_MANAGEMENT",
+      "sourceCoordinates" : "scafixfixture.app:app",
+      "sourcePomPath" : "pom.xml",
+      "versionExpression" : "1.2.0",
+      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "affectedCves" : "CVE-2026-1001",
+      "occurrencePaths" : "scafixfixture.app:app:1.0.0/0",
+      "sourceOwnership" : "ANALYZED_PROJECT",
+      "propertyOwnership" : "UNKNOWN",
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency/version"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ ],
+  "errors" : [ ],
+  "status" : null
+}
