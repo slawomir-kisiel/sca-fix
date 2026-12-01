@@ -30,7 +30,7 @@ public final class PlanningStrategyResolver {
         String targetElementOverride = null;
         boolean removeShadowedProperty = false;
 
-        if (externalSource(source, context) && context.parentUpgrade() != null) {
+        if (context.parentUpgrade() != null) {
             PlanningStrategyContext.ParentUpgrade upgrade = context.parentUpgrade();
             if (upgrade.editProject() == null || blank(upgrade.groupId()) || blank(upgrade.artifactId())
                     || blank(upgrade.currentVersion()) || blank(upgrade.targetVersion()) || blank(upgrade.targetElement()))
@@ -200,11 +200,6 @@ public final class PlanningStrategyResolver {
 
     private static String overrideProperty(VulnerableLibrary library) {
         return "cve-override." + library.groupId() + "." + library.artifactId();
-    }
-
-    private static boolean externalSource(VersionSource source, PlanningStrategyContext context) {
-        return context.declarationOwnership() == PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT
-                || context.propertyOwnership() == PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT;
     }
 
     private static boolean local(PlanningStrategyContext.VersionSourceOwnership ownership) {

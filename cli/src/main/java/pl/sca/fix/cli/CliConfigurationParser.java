@@ -13,6 +13,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -28,6 +29,7 @@ public final class CliConfigurationParser {
             "ignore-local-changes", "commit", "push", "override-review", "workspace-root", "poms-root",
             "reportAvailable", "apply", "disable-strategy", "skip", "cve-override-update-level", "verbose", "proxy-host", "proxy-port", "proxy-username", "proxy-password",
             "nvd-api-key", "nvd-api-server-id", "oss-index-server-id", "dependency-check-version", "report-format",
+            "custom-update-level", "cve-override-custom-update-level",
             "parent-property-override-strategy", "threads", "result");
     private static final Set<String> CONFIG_KEYS = new HashSet<>(KNOWN);
     static { CONFIG_KEYS.add("upgradeAll"); }
@@ -43,6 +45,8 @@ public final class CliConfigurationParser {
             Map.entry("proxyUsername", "proxy-username"), Map.entry("proxyPassword", "proxy-password"),
             Map.entry("disableStrategy", "disable-strategy"), Map.entry("disabledStrategies", "disable-strategy"),
             Map.entry("skipLibraries", "skip"), Map.entry("cveOverrideUpdateLevel", "cve-override-update-level"),
+            Map.entry("customUpdateLevels", "custom-update-level"),
+            Map.entry("cveOverrideCustomUpdateLevels", "cve-override-custom-update-level"),
             Map.entry("nvdApiKey", "nvd-api-key"), Map.entry("nvdApiServerId", "nvd-api-server-id"),
             Map.entry("ossIndexServerId", "oss-index-server-id"), Map.entry("dependencyCheckVersion", "dependency-check-version"),
             Map.entry("reportFormat", "report-format"),
@@ -136,7 +140,8 @@ public final class CliConfigurationParser {
                         string(v, "parent-property-override-strategy"), "parent-property-override-strategy"),
                 positiveInteger(v, "threads"), v.containsKey("result")
                         ? enumValue(CliResultMode.class, string(v, "result"), "result") : CliResultMode.SUCCESS,
-                bool(v, "upgradeAll"));
+                bool(v, "upgradeAll"), listOrEmpty(v.get("custom-update-level")),
+                listOrEmpty(v.get("cve-override-custom-update-level")));
     }
 
     private void validate(CliCommand command, ScanMode mode, String workspaceId, boolean workspaceOptionSeen, Map<String, Object> v) {
@@ -145,6 +150,12 @@ public final class CliConfigurationParser {
         proxy(v);
         try { PlanSkipRule.parseAll(listOrEmpty(v.get("skip"))); }
         catch (IllegalArgumentException exception) { error("INVALID_VALUE", "skip", exception.getMessage()); }
+        try {
+            CustomUpdateLevelRules.parse(listOrEmpty(v.get("custom-update-level")));
+            CustomUpdateLevelRules.parse(listOrEmpty(v.get("cve-override-custom-update-level")));
+        } catch (IllegalArgumentException exception) {
+            error("INVALID_VALUE", "custom-update-level", exception.getMessage());
+        }
         if (command != CliCommand.SCAN && bool(v, "apply"))
             error("APPLY_NOT_ALLOWED", "apply", "--apply is available only for scan");
         if (!listOrEmpty(v.get("disable-strategy")).isEmpty()

@@ -38,6 +38,8 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
     @Parameter(property = "scaFix.reportOutput") protected File reportOutput;
     @Parameter(property = "scaFix.updateLevel", defaultValue = "MINOR") protected String updateLevel;
     @Parameter(property = "scaFix.cveOverrideUpdateLevel", defaultValue = "PATCH") protected String cveOverrideUpdateLevel;
+    @Parameter(property = "scaFix.customUpdateLevels") protected String customUpdateLevels;
+    @Parameter(property = "scaFix.cveOverrideCustomUpdateLevels") protected String cveOverrideCustomUpdateLevels;
     @Parameter(property = "scaFix.ambiguousStrategy", defaultValue = "COMMON_SOURCE") protected String ambiguousStrategy;
     @Parameter(property = "scaFix.versionInfoTtl", defaultValue = "R1d,S10m") protected String versionInfoTtl;
     @Parameter(property = "scaFix.ignoreLocalChanges", defaultValue = "false") protected boolean ignoreLocalChanges;
@@ -163,6 +165,8 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         add(args, "--plan", plan);
         add(args, "--update-level", updateLevel);
         add(args, "--cve-override-update-level", cveOverrideUpdateLevel);
+        add(args, "--custom-update-level", customUpdateLevels);
+        add(args, "--cve-override-custom-update-level", cveOverrideCustomUpdateLevels);
         add(args, "--ambiguous-strategy", ambiguousStrategy);
         add(args, "--version-info-ttl", versionInfoTtl);
         add(args, "--disable-strategy", disableStrategy);

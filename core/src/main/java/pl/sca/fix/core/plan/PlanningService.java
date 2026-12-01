@@ -59,7 +59,7 @@ public final class PlanningService {
             boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides) {
         return plan(report, correlation, projects, trees, PlanningVersionCatalog.complete(versions), repository,
                 commitSha, updateLevel, cveOverrideUpdateLevel, ambiguousStrategy, parentOverrideStrategy,
-                overrideReview, reviewedOverrides);
+                overrideReview, reviewedOverrides, CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty());
     }
 
     public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
@@ -67,13 +67,24 @@ public final class PlanningService {
             Path repository, String commitSha, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
             AmbiguousStrategy ambiguousStrategy, ParentPropertyOverrideStrategy parentOverrideStrategy,
             boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides) {
+        return plan(report, correlation, projects, trees, versionCatalog, repository, commitSha, updateLevel,
+                cveOverrideUpdateLevel, ambiguousStrategy, parentOverrideStrategy, overrideReview, reviewedOverrides,
+                CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty());
+    }
+
+    public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
+            List<PlanningProject> projects, List<ProjectTree> trees, PlanningVersionCatalog versionCatalog,
+            Path repository, String commitSha, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
+            AmbiguousStrategy ambiguousStrategy, ParentPropertyOverrideStrategy parentOverrideStrategy,
+            boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides,
+            CustomUpdateLevelRules customRules, CustomUpdateLevelRules cveOverrideCustomRules) {
         Map<String, List<VersionCacheDocument.VersionEntry>> versions = versionCatalog.versions();
         List<PlanningProject> projectList = projects == null ? List.of() : List.copyOf(projects);
         UpdateLevel level = updateLevel == null ? UpdateLevel.MINOR : updateLevel;
         CandidateBuildResult initial = candidates.build(report, correlation, projectList, versionCatalog,
-                repository, level, cveOverrideUpdateLevel, ambiguousStrategy);
+                repository, level, cveOverrideUpdateLevel, ambiguousStrategy, customRules, cveOverrideCustomRules);
         StrategyResolution initialResolution = resolve(initial.candidates(), projectList, repository, versions,
-                level, parentOverrideStrategy, true);
+                level, parentOverrideStrategy, true, customRules);
         List<PlanIssue> warnings = new ArrayList<>(initial.warnings());
         warnings.addAll(initialResolution.warnings());
         List<PlanIssue> errors = new ArrayList<>(initialResolution.errors());
@@ -88,9 +99,10 @@ public final class PlanningService {
                                 probeDirectory.resolve("parent-upgrades")),
                         updatedProjects -> {
                             CandidateBuildResult updated = candidates.build(report, correlation, updatedProjects,
-                                    versionCatalog, repository, level, cveOverrideUpdateLevel, ambiguousStrategy);
+                                    versionCatalog, repository, level, cveOverrideUpdateLevel, ambiguousStrategy,
+                                    customRules, cveOverrideCustomRules);
                             StrategyResolution resolved = resolve(updated.candidates(), updatedProjects, repository,
-                                    versions, level, parentOverrideStrategy, false);
+                                    versions, level, parentOverrideStrategy, false, customRules);
                             List<PlanIssue> updatedWarnings = new ArrayList<>(updated.warnings());
                             updatedWarnings.addAll(resolved.warnings());
                             List<PlanIssue> updatedErrors = new ArrayList<>(resolved.errors());
@@ -134,14 +146,15 @@ public final class PlanningService {
 
     private StrategyResolution resolve(List<PlanningCandidate> candidateList, List<PlanningProject> projects,
             Path repository, Map<String, List<VersionCacheDocument.VersionEntry>> versions,
-            UpdateLevel level, ParentPropertyOverrideStrategy overrideStrategy, boolean allowParentUpgrade) {
+            UpdateLevel level, ParentPropertyOverrideStrategy overrideStrategy, boolean allowParentUpgrade,
+            CustomUpdateLevelRules customRules) {
         List<StrategyDecision> decisions = new ArrayList<>();
         List<PlanIssue> warnings = new ArrayList<>();
         List<PlanIssue> errors = new ArrayList<>();
         Map<PlanningCandidate, PlanningStrategyContext> contextsByCandidate = new LinkedHashMap<>();
         for (PlanningCandidate candidate : candidateList) {
             PlanningStrategyContext context = contexts.create(candidate, projects, repository, versions, level,
-                    overrideStrategy, allowParentUpgrade, null);
+                    overrideStrategy, allowParentUpgrade, null, customRules);
             contextsByCandidate.put(candidate, context);
         }
         Map<PlanningCandidate, PlanningProject> overrideTargets = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT

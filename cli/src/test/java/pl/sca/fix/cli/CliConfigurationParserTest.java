@@ -233,6 +233,39 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void parsesCustomUpdateLevelsFromCli() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--custom-update-level",
+                "org.springframework.boot:*:PATCH,org.asm:asm:MAJOR",
+                "--cve-override-custom-update-level", "org.apache:*:PATCH");
+
+        assertEquals(java.util.List.of("org.springframework.boot:*:PATCH", "org.asm:asm:MAJOR"),
+                result.customUpdateLevels());
+        assertEquals(java.util.List.of("org.apache:*:PATCH"), result.cveOverrideCustomUpdateLevels());
+    }
+
+    @Test
+    void parsesCustomUpdateLevelsAsArraysFromConfig() throws Exception {
+        Path config = temp.resolve("custom-levels.json");
+        Files.writeString(config, "{\"customUpdateLevels\":[\"org.springframework.boot:*:PATCH\"],"
+                + "\"cveOverrideCustomUpdateLevels\":[\"org.apache:*:MAJOR\"]}");
+
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--config", config.toString());
+
+        assertEquals(java.util.List.of("org.springframework.boot:*:PATCH"), result.customUpdateLevels());
+        assertEquals(java.util.List.of("org.apache:*:MAJOR"), result.cveOverrideCustomUpdateLevels());
+    }
+
+    @Test
+    void rejectsMalformedCustomUpdateLevel() {
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                        "--report-input", "report.json", "--custom-update-level", "org.example:library"));
+        assertEquals("INVALID_VALUE", exception.code());
+    }
+
+    @Test
     void rejectsMalformedSkipLibraryDescriptor() {
         CliConfigException exception = assertThrows(CliConfigException.class,
                 () -> parser.parse("apply", "--plan", "plan.json", "--repository", "checkout", "--skip", "org:a:b:c"));

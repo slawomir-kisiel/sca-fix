@@ -1,5 +1,44 @@
 # Informacje o wydaniach
 
+## 0.3.0 — 2026-12-01
+
+### Dodane funkcjonalności
+
+- Dodano konfigurowalne poziomy aktualizacji dla poszczególnych bibliotek przez
+  `--custom-update-level` oraz `customUpdateLevels`. Reguły obsługują pełne
+  współrzędne, wildcardy substringowe, priorytet reguł i niezależne poziomy dla
+  `CVE_OVERRIDE`.
+- Udostępniono te same ustawienia w Maven Pluginu przez właściwości
+  `scaFix.customUpdateLevels` i `scaFix.cveOverrideCustomUpdateLevels`.
+- Dodano rekurencyjną analizę łańcucha parentów Maven oraz planowanie strategii
+  `UPGRADE_PARENT` dla podatności dostarczanych przez dalszych parentów.
+- Dodano korelację podatności z pełnym grafem parentów, obsługę parentów bez
+  lokalnych źródeł, cache oraz ochronę poprzedniej poprawnej struktury przy
+  nieudanej analizie.
+- Dodano scenariusz akceptacyjny CLI dla wielopoziomowego łańcucha parentów,
+  w tym fixture z parentem zarządzającym zależnością podatną.
+- Dodano import dodatkowego formatu Checkmarx SCA z pliku `sca-report.json`.
+  Obsługiwane są mieszane raporty zawierające SCA i SAST, przy czym do raportu
+  kanonicznego trafiają wyłącznie rekordy SCA typu `Vulnerability`.
+
+### Poprawione działanie
+
+- Rozszerzono mapowanie raportów Checkmarx o fallbacki identyfikatora pakietu i
+  CVE, rekomendowane wersje, referencje oraz agregację bibliotek i podatności.
+- Dla raportów Checkmarx agregowane są unikalne CVE i referencje, a dla
+  biblioteki zachowywane są najwyższe severity i CVSS.
+- Niepoprawne współrzędne Maven oraz rekordy bez identyfikatora CVE są pomijane
+  z jednoznacznymi ostrzeżeniami zawierającymi dane wejściowe.
+- Rozszerzono konfigurację pipeline'u i workspace o reguły poziomów aktualizacji
+  oraz zachowano zgodność konfiguracji CLI i Maven Pluginu.
+
+### Testy i dokumentacja
+
+- Dodano testy jednostkowe dla reguł poziomów aktualizacji, analizy parentów,
+  importu nowego formatu Checkmarx oraz regresji istniejących adapterów.
+- Uzupełniono dokumentację zadań CLI, refaktoryzacji oraz scenariuszy
+  akceptacyjnych.
+
 ## 0.2.0 - 2026-11-29
 
 Zakres zmian: od wersji `0.1.3` do commita `4b0ff47`.

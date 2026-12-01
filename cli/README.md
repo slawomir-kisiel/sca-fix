@@ -117,6 +117,16 @@ Stosuje istniejący plan. Wymaga dokładnie jednego źródła planu: `--plan` al
 `--cve-override-update-level MAJOR|MINOR|PATCH`
 : Poziom rekomendacji dla strategii `CVE_OVERRIDE`. Domyślnie `PATCH`. Jeśli nie ustawiono jawnie, wartość może być dziedziczona z `update-level` w konfiguracji.
 
+`--custom-update-level LISTA`
+: Nadpisuje `updateLevel` dla bibliotek pasujących do reguł
+  `groupId:artifactId:level`, np. `org.springframework.boot:*:PATCH`. Znak `*`
+  oznacza dowolny substring. Reguła bardziej szczegółowa wygrywa z ogólną.
+
+`--cve-override-custom-update-level LISTA`
+: Analogiczna lista reguł używana wyłącznie przy rekomendacjach
+  `CVE_OVERRIDE`; przy braku dopasowania stosowany jest
+  `cveOverrideUpdateLevel`.
+
 `--ambiguous-strategy STRATEGIA`
 : Sposób wyboru wystąpień, gdy ta sama biblioteka ma wiele ścieżek. Obsługiwane wartości: `SKIP`, `COMMON_SOURCE`, `ALL`, `SHALLOWEST`, `PREFER_ROOT`, `PREFER_DIRECT`. Domyślnie `COMMON_SOURCE`.
 
@@ -168,6 +178,18 @@ Opcje `--repository`, `--config`, `--workspace-root`, `--poms-root`, `--verbose`
 `--commit` i `--push BRANCH` mogą być użyte z `scan --apply`, aby po automatycznym zastosowaniu planu utworzyć commit i wysłać go na branch. Push wymaga commita i jest blokowany, gdy ustawiono `--ignore-local-changes`.
 
 ## KONFIGURACJA JSON
+
+Reguły poziomu aktualizacji można zapisać jako tablice `customUpdateLevels` oraz
+`cveOverrideCustomUpdateLevels`, np.:
+
+```json
+{
+  "updateLevel": "MINOR",
+  "customUpdateLevels": ["org.springframework.boot:*:PATCH"],
+  "cveOverrideUpdateLevel": "PATCH",
+  "cveOverrideCustomUpdateLevels": ["org.apache:*:PATCH"]
+}
+```
 
 Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `skipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
 

@@ -46,6 +46,7 @@ import pl.sca.fix.core.model.ProjectModel;
 import pl.sca.fix.core.model.ArtifactCoordinate;
 import pl.sca.fix.core.plan.AmbiguousStrategy;
 import pl.sca.fix.core.plan.AutomaticPlanningResult;
+import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.PlanningService;
 import pl.sca.fix.core.plan.PlanningVersionRequirements;
 import pl.sca.fix.core.plan.PlanningVersionCatalog;
@@ -284,7 +285,9 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         AutomaticPlanningResult result = service.plan(report, correlation, planningProjects, projectTrees,
                 versionCatalog, repository(), commitSha(), configuration.updateLevel(),
                 configuration.cveOverrideUpdateLevel(), AmbiguousStrategy.parse(configuration.ambiguousStrategy()),
-                configuration.parentPropertyOverrideStrategy(), configuration.overrideReview(), review);
+                configuration.parentPropertyOverrideStrategy(), configuration.overrideReview(), review,
+                CustomUpdateLevelRules.parse(configuration.customUpdateLevels()),
+                CustomUpdateLevelRules.parse(configuration.cveOverrideCustomUpdateLevels()));
         plan = result.plan();
         Path output = path(state, "plan.json");
         files.writeAtomically(output, planCodec.write(plan));

@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -215,6 +216,51 @@ class EffectivePomTest {
         assertEquals("external-parent", model.pomChain().get(1).artifactId());
         assertFalse(model.pomChain().get(1).local());
         assertNull(model.pomChain().get(1).pomPath());
+    }
+
+    @Test
+    void followsParentOfExternalParentWhenPomIsAvailableInLocalMavenRepository() throws Exception {
+        Path repository = temporaryDirectory.resolve("repo");
+        Path child = repository.resolve("child/pom.xml");
+        Path mavenRepository = temporaryDirectory.resolve("m2");
+        Path firstParent = mavenRepository.resolve("com/example/starter-parent/1.0/starter-parent-1.0.pom");
+        Path secondParent = mavenRepository.resolve("com/example/dependencies-parent/1.0/dependencies-parent-1.0.pom");
+        Files.createDirectories(child.getParent());
+        Files.writeString(child, """
+                <project><groupId>com.example</groupId><artifactId>app</artifactId><version>1.0</version>
+                  <parent><groupId>com.example</groupId><artifactId>starter-parent</artifactId><version>1.0</version>
+                    <relativePath/></parent>
+                </project>
+                """);
+        Files.createDirectories(firstParent.getParent());
+        Files.createDirectories(secondParent.getParent());
+        Files.writeString(firstParent, """
+                <project><groupId>com.example</groupId><artifactId>starter-parent</artifactId><version>1.0</version>
+                  <parent><groupId>com.example</groupId><artifactId>dependencies-parent</artifactId><version>1.0</version>
+                    <relativePath/></parent>
+                </project>
+                """);
+        Files.writeString(secondParent, """
+                <project><groupId>com.example</groupId><artifactId>dependencies-parent</artifactId><version>1.0</version>
+                  <dependencyManagement><dependencies><dependency><groupId>org.example</groupId>
+                    <artifactId>vulnerable-library</artifactId><version>1.0.0</version></dependency></dependencies></dependencyManagement>
+                </project>
+                """);
+        String oldRepository = System.getProperty("maven.repo.local");
+        System.setProperty("maven.repo.local", mavenRepository.toString());
+        try {
+            EffectivePom model = new EffectivePomCache(new NioFileSystemAdapter(),
+                    new FakeMaven(new AtomicInteger())).load(new EffectivePomCacheRequest(repository, child,
+                            temporaryDirectory.resolve("cache"), false)).model();
+
+            assertEquals(List.of("app", "starter-parent", "dependencies-parent"),
+                    model.pomChain().stream().map(EffectivePom.PomSource::artifactId).toList());
+            assertFalse(model.pomChain().get(1).local());
+            assertFalse(model.pomChain().get(2).local());
+        } finally {
+            if (oldRepository == null) System.clearProperty("maven.repo.local");
+            else System.setProperty("maven.repo.local", oldRepository);
+        }
     }
 
     private static final class FakeMaven implements MavenPort {

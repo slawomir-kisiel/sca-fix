@@ -53,7 +53,8 @@ public final class CliPipelineRunner {
                 configuration.commit(), configuration.pushBranch() != null, configuration.ignoreLocalChanges(),
                 configuration.proxyHost(), configuration.proxyPort(), configuration.proxyUsername(), configuration.proxyPassword(),
                 configuration.disabledStrategies(), configuration.skipLibraries(), configuration.cveOverrideUpdateLevel(),
-                configuration.parentPropertyOverrideStrategy(), upgradeAll);
+                configuration.parentPropertyOverrideStrategy(), upgradeAll, configuration.customUpdateLevels(),
+                configuration.cveOverrideCustomUpdateLevels());
 
         LOG.info("Starting CLI pipeline command={} mode={} workspaceId={}", configuration.command(), mode,
                 configuration.workspaceId());

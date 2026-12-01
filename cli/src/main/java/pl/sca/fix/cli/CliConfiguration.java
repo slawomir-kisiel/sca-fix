@@ -3,6 +3,7 @@ package pl.sca.fix.cli;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
+import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.report.UpdateLevel;
 
@@ -44,7 +45,28 @@ public record CliConfiguration(
         ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
         int threads,
         CliResultMode resultMode,
-        boolean upgradeAll) {
+        boolean upgradeAll,
+        List<String> customUpdateLevels,
+        List<String> cveOverrideCustomUpdateLevels) {
+    public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
+                            List<String> projects, String reportSource, String reportInput, String reportOutput,
+                            String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
+                            boolean ignoreLocalChanges, boolean commit, String pushBranch, boolean overrideReview,
+                            String configFile, Path workspaceRoot, Path pomsRoot, boolean verbose,
+                            String proxyHost, Integer proxyPort, String proxyUsername, String proxyPassword,
+                            boolean apply, List<String> disabledStrategies, List<String> skipLibraries,
+                            UpdateLevel cveOverrideUpdateLevel, String nvdApiKey, String nvdApiServerId,
+                            String ossIndexServerId, String dependencyCheckVersion, String reportFormat,
+                            ParentPropertyOverrideStrategy parentPropertyOverrideStrategy, int threads,
+                            CliResultMode resultMode, boolean upgradeAll) {
+        this(command, scanMode, workspaceId, repository, projects, reportSource, reportInput, reportOutput, plan,
+                updateLevel, ambiguousStrategy, versionInfoTtl, ignoreLocalChanges, commit, pushBranch,
+                overrideReview, configFile, workspaceRoot, pomsRoot, verbose, proxyHost, proxyPort, proxyUsername,
+                proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel, nvdApiKey,
+                nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
+                parentPropertyOverrideStrategy, threads, resultMode, upgradeAll, List.of(), List.of());
+    }
+
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
                             List<String> projects, String reportSource, String reportInput, String reportOutput,
                             String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
@@ -107,6 +129,8 @@ public record CliConfiguration(
         skipLibraries = skipLibraries == null ? List.of() : skipLibraries.stream()
                 .filter(value -> value != null && !value.isBlank()).map(String::trim).distinct().toList();
         cveOverrideUpdateLevel = cveOverrideUpdateLevel == null ? UpdateLevel.PATCH : cveOverrideUpdateLevel;
+        customUpdateLevels = CustomUpdateLevelRules.parse(customUpdateLevels).descriptors();
+        cveOverrideCustomUpdateLevels = CustomUpdateLevelRules.parse(cveOverrideCustomUpdateLevels).descriptors();
         nvdApiServerId = nvdApiServerId == null || nvdApiServerId.isBlank() ? "nvd" : nvdApiServerId.trim();
         ossIndexServerId = ossIndexServerId == null || ossIndexServerId.isBlank() ? "ossindex" : ossIndexServerId.trim();
         dependencyCheckVersion = dependencyCheckVersion == null || dependencyCheckVersion.isBlank() ? "12.1.9" : dependencyCheckVersion.trim();

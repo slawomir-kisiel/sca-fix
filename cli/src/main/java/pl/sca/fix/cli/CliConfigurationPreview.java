@@ -73,6 +73,8 @@ public final class CliConfigurationPreview {
                 new String[]{"--report-output <plik>", "Opcjonalny zapis raportu kanonicznego."},
                 new String[]{"--update-level MAJOR|MINOR|PATCH", "Poziom aktualizacji zależności."},
                 new String[]{"--cve-override-update-level MAJOR|MINOR|PATCH", "Poziom tylko dla CVE_OVERRIDE; domyślnie PATCH."},
+                new String[]{"--custom-update-level <lista>", "Poziom per biblioteka, np. org.springframework.boot:*:PATCH."},
+                new String[]{"--cve-override-custom-update-level <lista>", "Poziom per biblioteka dla CVE_OVERRIDE."},
                 new String[]{"--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT", "Miejsce tworzenia override property parenta; domyślnie PROJECT."},
                 new String[]{"--ambiguous-strategy SKIP|COMMON_SOURCE|SHALLOWEST|ALL", "Strategia obsługi niejednoznacznych wystąpień."},
                 new String[]{"--version-info-ttl <R1d,S10m>", "TTL cache wersji release/snapshot."},
@@ -166,6 +168,8 @@ public final class CliConfigurationPreview {
         System.out.println("  --report-output <plik>         Opcjonalny zapis raportu kanonicznego.");
         System.out.println("  --update-level MAJOR|MINOR|PATCH");
         System.out.println("  --cve-override-update-level MAJOR|MINOR|PATCH  Poziom tylko dla strategii CVE_OVERRIDE; domyslnie PATCH.");
+        System.out.println("  --custom-update-level <lista>   Poziom per biblioteka, np. org.springframework.boot:*:PATCH.");
+        System.out.println("  --cve-override-custom-update-level <lista>   Poziom per biblioteka dla CVE_OVERRIDE.");
         System.out.println("  --parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT");
         System.out.println("  --ambiguous-strategy SKIP|COMMON_SOURCE|SHALLOWEST|ALL");
         System.out.println("  --version-info-ttl <R1d,S10m>  TTL cache wersji release/snapshot.");

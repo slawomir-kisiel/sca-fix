@@ -65,6 +65,16 @@ public final class PlanningCandidateBuilder {
                                       List<PlanningProject> projects, PlanningVersionCatalog versionCatalog,
                                       Path repository, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
                                       AmbiguousStrategy ambiguousStrategy) {
+        return build(report, correlation, projects, versionCatalog, repository, updateLevel,
+                cveOverrideUpdateLevel, ambiguousStrategy, CustomUpdateLevelRules.empty(),
+                CustomUpdateLevelRules.empty());
+    }
+
+    public CandidateBuildResult build(CanonicalScanReport report, CorrelationResult correlation,
+                                      List<PlanningProject> projects, PlanningVersionCatalog versionCatalog,
+                                      Path repository, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
+                                      AmbiguousStrategy ambiguousStrategy, CustomUpdateLevelRules customRules,
+                                      CustomUpdateLevelRules cveOverrideCustomRules) {
         long started = System.nanoTime();
         Map<String, List<VersionCacheDocument.VersionEntry>> versions = versionCatalog.versions();
         List<PlanningProject> projectList = projects == null ? List.of() : projects;
@@ -77,6 +87,8 @@ public final class PlanningCandidateBuilder {
         List<PlanIssue> warnings = new ArrayList<>();
         UpdateLevel level = updateLevel == null ? UpdateLevel.MINOR : updateLevel;
         UpdateLevel cveLevel = cveOverrideUpdateLevel == null ? UpdateLevel.PATCH : cveOverrideUpdateLevel;
+        CustomUpdateLevelRules rules = customRules == null ? CustomUpdateLevelRules.empty() : customRules;
+        CustomUpdateLevelRules cveRules = cveOverrideCustomRules == null ? CustomUpdateLevelRules.empty() : cveOverrideCustomRules;
         AmbiguousStrategy strategy = ambiguousStrategy == null ? AmbiguousStrategy.COMMON_SOURCE : ambiguousStrategy;
 
         for (VulnerableLibrary library : report == null ? List.<VulnerableLibrary>of() : report.vulnerableLibraries()) {
@@ -130,15 +142,26 @@ public final class PlanningCandidateBuilder {
         List<PlanningCandidate> resolved = new ArrayList<>();
         for (PlanningCandidate candidate : raw) {
             if (candidate.source().propertyName() == null) {
+                UpdateLevel effectiveLevel = rules.resolve(candidate.library().groupId(),
+                        candidate.library().artifactId(), level);
+                UpdateLevel effectiveCveLevel = cveRules.resolve(candidate.library().groupId(),
+                        candidate.library().artifactId(), cveLevel);
+                String customRule = rules.matchingDescriptor(candidate.library().groupId(), candidate.library().artifactId());
+                String cveCustomRule = cveRules.matchingDescriptor(candidate.library().groupId(), candidate.library().artifactId());
+                if (customRule != null || cveCustomRule != null) {
+                    LOG.info("Custom update level applied library={}:{} regularLevel={} regularRule={} "
+                                    + "cveLevel={} cveRule={}", candidate.library().groupId(),
+                            candidate.library().artifactId(), effectiveLevel, customRule, effectiveCveLevel, cveCustomRule);
+                }
                 VersionRecommendation recommendation = recommendation(candidate.library().groupId(),
-                        candidate.library().artifactId(), candidate.currentVersion(), versions, level);
-                VersionRecommendation cveRecommendation = cveLevel == level ? recommendation
+                        candidate.library().artifactId(), candidate.currentVersion(), versions, effectiveLevel);
+                VersionRecommendation cveRecommendation = effectiveCveLevel == effectiveLevel ? recommendation
                         : recommendation(candidate.library().groupId(), candidate.library().artifactId(),
-                                candidate.currentVersion(), versions, cveLevel);
+                                candidate.currentVersion(), versions, effectiveCveLevel);
                 if (recommendation.recommendedVersion() == null && cveRecommendation.recommendedVersion() == null) {
                     warnings.add(issue("NO_VERSION_RECOMMENDATION", "library=" + candidate.library().groupId()
                             + ":" + candidate.library().artifactId() + " currentVersion=" + candidate.currentVersion()
-                            + " updateLevel=" + level));
+                            + " updateLevel=" + effectiveLevel));
                     continue;
                 }
                 resolved.add(candidate.withTargets(recommendation.recommendedVersion(),
@@ -165,8 +188,8 @@ public final class PlanningCandidateBuilder {
                         + String.join(",", versionCatalog.failureReasons(key)) + ")").toList()));
                 continue;
             }
-            CommonVersion common = highestCommonVersion(affected, versions, level);
-            CommonVersion cveCommon = cveLevel == level ? common : highestCommonVersion(affected, versions, cveLevel);
+            CommonVersion common = highestCommonVersion(affected, versions, level, rules);
+            CommonVersion cveCommon = highestCommonVersion(affected, versions, cveLevel, cveRules);
             if (common.version() == null && cveCommon.version() == null) {
                 boolean anyLibraryHasUpdate = common.anyIndividualRecommendation()
                         || cveCommon.anyIndividualRecommendation();
@@ -205,7 +228,8 @@ public final class PlanningCandidateBuilder {
     }
 
     private CommonVersion highestCommonVersion(List<LibraryVersion> affected,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel level) {
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel level,
+            CustomUpdateLevelRules customRules) {
         Set<String> common = null;
         String highestIndividual = null;
         boolean anyIndividualRecommendation = false;
@@ -213,8 +237,13 @@ public final class PlanningCandidateBuilder {
             List<VersionCacheDocument.VersionEntry> candidates = versions == null ? List.of()
                     : versions.getOrDefault(library.key(), List.of());
             VersionRecommendation recommendation;
+            UpdateLevel effectiveLevel = customRules.resolve(group(library.key()), artifact(library.key()), level);
+            String customRule = customRules.matchingDescriptor(group(library.key()), artifact(library.key()));
+            if (customRule != null) {
+                LOG.info("Custom update level applied library={} level={} rule={}", library.key(), effectiveLevel, customRule);
+            }
             try { recommendation = recommendations.recommend(group(library.key()), artifact(library.key()),
-                    library.currentVersion(), candidates, level); }
+                    library.currentVersion(), candidates, effectiveLevel); }
             catch (RuntimeException exception) { return new CommonVersion(null, false, true); }
             if (recommendation.recommendedVersion() != null && (highestIndividual == null
                     || MavenVersionComparator.compareVersions(recommendation.recommendedVersion(), highestIndividual) > 0))

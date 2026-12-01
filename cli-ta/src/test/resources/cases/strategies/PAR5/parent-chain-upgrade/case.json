@@ -1,0 +1,5 @@
+{
+  "name": "parent-chain-upgrade",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json"
+}

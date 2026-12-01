@@ -55,6 +55,72 @@ class ScanReportImporterTest {
     }
 
     @Test
+    void mapsMixedCheckmarxScaReportAndIgnoresSast() {
+        ReportDocument source = document("""
+                {"results":[
+                  {"type":"sast","id":"SAST-1","severity":"HIGH"},
+                  {"type":"sca","scaType":"Other","id":"OTHER-1"},
+                  {"type":"sca","scaType":"Vulnerability","id":"record-1",
+                   "severity":"HIGH","description":"first",
+                   "data":{"packageIdentifier":"Maven-org.example:library-1.2.3",
+                     "recommendedVersion":"1.2.4",
+                     "packageData":[{"url":"https://example.test/one"}]},
+                   "vulnerabilityDetails":{"cveName":"CVE-1","cvssScore":7.51}},
+                  {"type":"sca","scaType":"Vulnerability","id":"CVE-2",
+                   "severity":"CRITICAL","description":"second",
+                   "data":{"scaPackageData":{"id":"Maven-org.example:library-1.2.3",
+                     "fixLink":"https://example.test/fix"}},
+                   "vulnerabilityDetails":{"cvssScore":9.14}}
+                ]}
+                """);
+
+        CanonicalScanReport report = new ScanReportImporter().importReport(source).report();
+
+        assertEquals(ReportStatus.PARSED, report.status());
+        assertEquals("CHECKMARX", report.metadata().source());
+        assertEquals(1, report.vulnerableLibraries().size());
+        VulnerableLibrary library = report.vulnerableLibraries().get(0);
+        assertEquals("org.example", library.groupId());
+        assertEquals("library", library.artifactId());
+        assertEquals("1.2.3", library.version());
+        assertEquals(java.util.List.of("CVE-1", "CVE-2"), library.cve());
+        assertEquals(Severity.CRITICAL, library.severity());
+        assertEquals("9.1", library.cvss().toPlainString());
+        assertEquals(java.util.List.of("1.2.4"), library.recommendedVersion());
+        assertEquals(2, report.cves().size());
+        assertTrue(report.cves().stream().anyMatch(cve -> cve.references().contains("https://example.test/fix")));
+    }
+
+    @Test
+    void skipsScaRecordWithoutCoordinateAndReportsOriginalIdentifier() {
+        ReportDocument source = document("""
+                {"results":[{"type":"sca","scaType":"Vulnerability","id":"CVE-1",
+                  "data":{"packageIdentifier":"not-a-maven-coordinate"},
+                  "vulnerabilityDetails":{"cveName":"CVE-1"}}]}
+                """);
+
+        CanonicalScanReport report = new ScanReportImporter().importReport(source).report();
+
+        assertEquals(ReportStatus.PARSED, report.status());
+        assertTrue(report.vulnerableLibraries().isEmpty());
+        assertEquals(1, report.warnings().size());
+        assertTrue(report.warnings().get(0).contains("not-a-maven-coordinate"));
+    }
+
+    @Test
+    void skipsScaRecordWithoutCveAndReportsPackage() {
+        ReportDocument source = document("""
+                {"results":[{"type":"sca","scaType":"Vulnerability","id":"",
+                  "data":{"packageIdentifier":"Maven-org.example:library-1.2.3"}}]}
+                """);
+
+        CanonicalScanReport report = new ScanReportImporter().importReport(source).report();
+
+        assertTrue(report.vulnerableLibraries().isEmpty());
+        assertTrue(report.warnings().get(0).contains("org.example:library-1.2.3"));
+    }
+
+    @Test
     void importsTheProvidedOwaspFixture() throws Exception {
         Path fixture = Path.of("docs/examples/dependency-check-report.json");
         if (!Files.isRegularFile(fixture)) return;

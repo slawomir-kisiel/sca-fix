@@ -1,6 +1,7 @@
 package pl.sca.fix.core.report;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,15 +23,89 @@ public final class CheckmarxJsonAdapter implements ScanReportAdapter {
     @Override public boolean supports(JsonNode root, String hint) {
         if (hint != null && (hint.equalsIgnoreCase("checkmarx") || hint.equalsIgnoreCase("cx"))) return true;
         return root.has("scaScanResults") || root.has("reportHeader") || root.has("projectOverview")
-                || root.has("resultsOverview") || root.has("topTenVulnerabilityType");
+                || root.has("resultsOverview") || root.has("topTenVulnerabilityType") || isScaReport(root);
     }
 
     @Override public CanonicalScanReport adapt(JsonNode root, ReportDocument source) {
-        if (root.has("resultsOverview") || root.has("topTenVulnerabilityType")) {
+        if (isScaReport(root)) {
+            return adaptScaReport(root, source);
+        } else if (root.has("resultsOverview") || root.has("topTenVulnerabilityType")) {
             return adaptImprovedProjectReport(root, source);
         } else {
             return adaptScanReport(root, source);
         }
+    }
+
+    private static boolean isScaReport(JsonNode root) {
+        return root.path("results").isArray();
+    }
+
+    private CanonicalScanReport adaptScaReport(JsonNode root, ReportDocument source) {
+        Map<String, LibraryBuilder> libraries = new LinkedHashMap<>();
+        Map<String, CveBuilder> cves = new LinkedHashMap<>();
+        Set<String> warnings = new LinkedHashSet<>();
+
+        for (JsonNode result : root.path("results")) {
+            if (!"sca".equalsIgnoreCase(ReportMappingSupport.text(result, "type"))
+                    || !"Vulnerability".equalsIgnoreCase(ReportMappingSupport.text(result, "scaType"))) {
+                continue;
+            }
+
+            JsonNode data = result.path("data");
+            String identifier = first(ReportMappingSupport.text(data, "packageIdentifier"),
+                    ReportMappingSupport.text(data.path("scaPackageData"), "id"),
+                    ReportMappingSupport.text(data, "improvedCoordinate"),
+                    ReportMappingSupport.text(result, "improvedCoordinate"));
+            String[] coordinate = scaCoordinate(identifier);
+            if (coordinate == null) {
+                warnings.add("INVALID_PACKAGE_COORDINATE: identifier=" + String.valueOf(identifier));
+                continue;
+            }
+
+            String signature = first(ReportMappingSupport.text(result.path("vulnerabilityDetails"), "cveName"),
+                    ReportMappingSupport.text(result, "id"));
+            if (signature == null || signature.isBlank()) {
+                warnings.add("MISSING_CVE_IDENTIFIER: package=" + identifier);
+                continue;
+            }
+
+            Severity severity = Severity.parse(ReportMappingSupport.text(result, "severity"));
+            BigDecimal score = checkmarxScore(result.path("vulnerabilityDetails"));
+            String recommendedVersion = ReportMappingSupport.text(data, "recommendedVersion");
+            List<String> recommendations = recommendedVersion == null || recommendedVersion.isBlank()
+                    ? List.of() : List.of(recommendedVersion.trim());
+            LibraryBuilder library = library(libraries, coordinate);
+            library.add(signature, severity, score, recommendations);
+
+            CveBuilder cve = cves.computeIfAbsent(signature, CveBuilder::new);
+            cve.mergeSca(result, data, severity, score, recommendedVersion);
+        }
+
+        ReportMetadata metadata = new ReportMetadata("CHECKMARX", null,
+                source.sourceFile().getFileName().toString(), null, null, null,
+                null, null);
+        return report(metadata, libraries, cves, new ArrayList<>(warnings));
+    }
+
+    private static BigDecimal checkmarxScore(JsonNode details) {
+        JsonNode value = details == null ? null : details.get("cvssScore");
+        if (value == null || value.isNull() || !value.isNumber()) return null;
+        return value.decimalValue().setScale(1, RoundingMode.HALF_UP);
+    }
+
+    private static String[] scaCoordinate(String identifier) {
+        if (identifier == null || identifier.isBlank()) return null;
+        String value = identifier.trim();
+        if (value.regionMatches(true, 0, "Maven-", 0, 6)) value = value.substring(6);
+        String[] parts = improvedCoordinate("Maven-" + value);
+        if (parts != null) return parts;
+
+        String[] colonParts = value.split(":");
+        if (colonParts.length == 3 && !colonParts[0].isBlank() && !colonParts[1].isBlank()
+                && !colonParts[2].isBlank()) {
+            return new String[] {colonParts[0], colonParts[1], colonParts[2]};
+        }
+        return null;
     }
 
     private CanonicalScanReport adaptScanReport(JsonNode root, ReportDocument source) {
@@ -228,6 +303,23 @@ public final class CheckmarxJsonAdapter implements ScanReportAdapter {
                     ReportMappingSupport.text(meta, "recommendation"));
             addReferences(meta.path("references"));
             addReferences(result.path("references"));
+        }
+
+        private void mergeSca(JsonNode result, JsonNode data, Severity value, BigDecimal score,
+                String recommendedVersion) {
+            severity = Severity.max(severity, value);
+            if (score != null && (cvss == null || score.compareTo(cvss) > 0)) cvss = score;
+            description = first(description, ReportMappingSupport.text(result, "description"));
+            if (recommendation == null && recommendedVersion != null && !recommendedVersion.isBlank()) {
+                recommendation = recommendedVersion.trim();
+            }
+            addScaReferences(data);
+        }
+
+        private void addScaReferences(JsonNode data) {
+            addReferences(data.path("packageData"));
+            String fixLink = ReportMappingSupport.text(data.path("scaPackageData"), "fixLink");
+            if (fixLink != null && !fixLink.isBlank()) references.add(fixLink);
         }
 
         private void addReferences(JsonNode values) {

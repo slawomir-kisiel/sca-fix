@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
+import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.report.UpdateLevel;
 
 public record PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
@@ -14,7 +15,24 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                               List<String> disabledStrategies, List<String> skipLibraries,
                               UpdateLevel cveOverrideUpdateLevel,
                               ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-                              boolean upgradeAll) {
+                              boolean upgradeAll,
+                              List<String> customUpdateLevels,
+                              List<String> cveOverrideCustomUpdateLevels) {
+    public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
+                           List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
+                           boolean overrideReview, boolean reportAvailable, boolean apply,
+                           boolean commit, boolean push, boolean ignoreLocalChanges,
+                           String proxyHost, Integer proxyPort, String proxyUsername, String proxyPassword,
+                           List<String> disabledStrategies, List<String> skipLibraries,
+                           UpdateLevel cveOverrideUpdateLevel,
+                           ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
+                           boolean upgradeAll) {
+        this(workspaceId, repository, workspaceRoot, pomsRoot, projects, updateLevel, mode, overrideReview,
+                reportAvailable, apply, commit, push, ignoreLocalChanges, proxyHost, proxyPort, proxyUsername,
+                proxyPassword, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
+                parentPropertyOverrideStrategy, upgradeAll, List.of(), List.of());
+    }
+
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
                            boolean overrideReview, boolean reportAvailable, boolean apply,
@@ -73,6 +91,8 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
         skipLibraries = skipLibraries == null ? List.of() : skipLibraries.stream()
                 .filter(value -> value != null && !value.isBlank()).map(String::trim).distinct().toList();
         cveOverrideUpdateLevel = cveOverrideUpdateLevel == null ? UpdateLevel.PATCH : cveOverrideUpdateLevel;
+        customUpdateLevels = CustomUpdateLevelRules.parse(customUpdateLevels).descriptors();
+        cveOverrideCustomUpdateLevels = CustomUpdateLevelRules.parse(cveOverrideCustomUpdateLevels).descriptors();
         parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
                 ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
         updateLevel = updateLevel == null ? UpdateLevel.MINOR : updateLevel;

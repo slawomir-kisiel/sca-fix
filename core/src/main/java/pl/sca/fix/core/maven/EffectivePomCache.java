@@ -85,35 +85,66 @@ public final class EffectivePomCache {
                                                      EffectivePomParser.Parsed effective) {
         List<EffectivePom.PomSource> result = new ArrayList<>();
         PomDescriptor current = initial;
-        java.util.Set<Path> visited = new java.util.HashSet<>();
+        Path currentPath = request.pomFile().toAbsolutePath().normalize();
+        boolean currentLocal = true;
+        java.util.Set<String> visited = new java.util.HashSet<>();
         boolean first = true;
-        while (current != null && visited.add(current.pomPath())) {
-            Path absolute = request.repositoryRoot().resolve(current.pomPath()).normalize();
+        while (current != null && visited.add((first ? effective.groupId() : current.groupId()) + ":"
+                + (first ? effective.artifactId() : current.artifactId()) + ":"
+                + (first ? effective.version() : current.version()))) {
+            Path absolute = currentPath;
             String groupId = first && effective.groupId() != null ? effective.groupId() : current.groupId();
             String artifactId = first && effective.artifactId() != null ? effective.artifactId() : current.artifactId();
             String version = first && effective.version() != null ? effective.version() : current.version();
             if (groupId == null || artifactId == null || version == null) break;
-            result.add(new EffectivePom.PomSource(groupId, artifactId, version,
-                    request.repositoryRoot().relativize(absolute).toString().replace('\\', '/'),
-                    fileSystem.sha256(absolute), fileSystem.lastModified(absolute), true));
+            result.add(currentLocal
+                    ? new EffectivePom.PomSource(groupId, artifactId, version,
+                            request.repositoryRoot().relativize(absolute).toString().replace('\\', '/'),
+                            fileSystem.sha256(absolute), fileSystem.lastModified(absolute), true)
+                    : new EffectivePom.PomSource(groupId, artifactId, version,
+                            null, null, null, false));
             first = false;
             ParentDescriptor parent = current.parent();
             if (parent == null || !parent.complete()) break;
-            if (parent.relativePath().isBlank()) {
+            Path relativeParent = currentLocal && !parent.relativePath().isBlank()
+                    ? absolute.getParent().resolve(parent.relativePath()).normalize() : null;
+            if (relativeParent != null && relativeParent.startsWith(request.repositoryRoot())
+                    && fileSystem.exists(relativeParent)) {
+                currentPath = relativeParent;
+                current = pomParser.parse(request.repositoryRoot(), request.repositoryRoot().relativize(relativeParent));
+                currentLocal = true;
+                continue;
+            }
+
+            Path externalParent = externalPomPath(parent);
+            if (externalParent == null || !fileSystem.exists(externalParent)) {
                 result.add(new EffectivePom.PomSource(parent.groupId(), parent.artifactId(), parent.version(),
                         null, null, null, false));
                 break;
             }
-            Path relativeParent = absolute.getParent().resolve(parent.relativePath()).normalize();
-            if (!relativeParent.startsWith(request.repositoryRoot()) || !fileSystem.exists(relativeParent)) {
-                result.add(new EffectivePom.PomSource(parent.groupId(), parent.artifactId(), parent.version(),
-                        null, null, null, false));
-                break;
-            }
-            Path nextRelative = request.repositoryRoot().relativize(relativeParent);
-            current = pomParser.parse(request.repositoryRoot(), nextRelative);
+            EffectivePomParser.Parsed parsedParent = parser.parse(externalParent);
+            ParentDescriptor nextParent = parsedParent.parent() == null ? null
+                    : new ParentDescriptor(parsedParent.parent().groupId(), parsedParent.parent().artifactId(),
+                            parsedParent.parent().version());
+            current = new PomDescriptor(Path.of("external-pom"),
+                    parsedParent.groupId() == null ? parent.groupId() : parsedParent.groupId(),
+                    parsedParent.artifactId() == null ? parent.artifactId() : parsedParent.artifactId(),
+                    parsedParent.version() == null ? parent.version() : parsedParent.version(),
+                    "pom", nextParent, List.of());
+            currentPath = externalParent;
+            currentLocal = false;
         }
         return List.copyOf(result);
+    }
+
+    private static Path externalPomPath(ParentDescriptor parent) {
+        if (parent == null || !parent.complete()) return null;
+        Path localRepository = Path.of(System.getProperty("maven.repo.local",
+                Path.of(System.getProperty("user.home"), ".m2", "repository").toString()));
+        return localRepository.resolve(parent.groupId().replace('.', java.io.File.separatorChar))
+                .resolve(parent.artifactId()).resolve(parent.version())
+                .resolve(parent.artifactId() + "-" + parent.version() + ".pom")
+                .toAbsolutePath().normalize();
     }
 
     private CachePaths findCachedPaths(EffectivePomCacheRequest request) {

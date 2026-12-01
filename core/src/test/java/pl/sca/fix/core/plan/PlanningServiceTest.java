@@ -66,6 +66,23 @@ class PlanningServiceTest {
     }
 
     @Test
+    void appliesCustomUpdateLevelPerLibraryDuringPlanning() throws Exception {
+        VulnerableLibrary library = library("org.example", "library", "1.0", "CVE-2026-0099");
+        PlanningProject project = directProject(List.of(library));
+        CorrelationResult correlation = new CorrelationResult(1,
+                List.of(entry(library, occurrence(project.projectId(), "app/library", 1, "0"))), List.of(), List.of());
+
+        AutomaticPlanningResult result = planner().plan(report(library), correlation, List.of(project), List.of(),
+                PlanningVersionCatalog.complete(Map.of("org.example:library", versions("1.0", "1.1", "2.0"))), repository, COMMIT,
+                UpdateLevel.MINOR, UpdateLevel.PATCH, AmbiguousStrategy.COMMON_SOURCE,
+                ParentPropertyOverrideStrategy.PROJECT, false, null,
+                CustomUpdateLevelRules.parse(List.of("org.example:library:MAJOR")),
+                CustomUpdateLevelRules.empty());
+
+        assertEquals("2.0", result.plan().items().getFirst().targetVersion());
+    }
+
+    @Test
     void preservesDetailedAmbiguityWarningAndReviewErrorsInPlan() {
         VulnerableLibrary library = library("org.example", "lib", "1.0", "CVE-2026-0001");
         CorrelationResult correlation = new CorrelationResult(1, List.of(new CorrelationEntry(key(library),

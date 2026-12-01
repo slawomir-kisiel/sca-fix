@@ -6,6 +6,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
+import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.report.UpdateLevel;
 
 /** Effective, non-secret configuration persisted with a workspace. */
@@ -30,7 +31,9 @@ public record PipelineConfiguration(
         List<String> skipLibraries,
         UpdateLevel cveOverrideUpdateLevel,
         ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-        boolean upgradeAll) {
+        boolean upgradeAll,
+        List<String> customUpdateLevels,
+        List<String> cveOverrideCustomUpdateLevels) {
 
     @JsonCreator
     public PipelineConfiguration(@JsonProperty("schemaVersion") int schemaVersion,
@@ -53,7 +56,9 @@ public record PipelineConfiguration(
                                  @JsonProperty("skipLibraries") List<String> skipLibraries,
                                  @JsonProperty("cveOverrideUpdateLevel") UpdateLevel cveOverrideUpdateLevel,
                                  @JsonProperty("parentPropertyOverrideStrategy") ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-                                 @JsonProperty("upgradeAll") boolean upgradeAll) {
+                                 @JsonProperty("upgradeAll") boolean upgradeAll,
+                                 @JsonProperty("customUpdateLevels") List<String> customUpdateLevels,
+                                 @JsonProperty("cveOverrideCustomUpdateLevels") List<String> cveOverrideCustomUpdateLevels) {
         if (schemaVersion != 1) throw new IllegalArgumentException("Unsupported configuration schemaVersion: " + schemaVersion);
         this.schemaVersion = schemaVersion;
         this.repository = required(repository, "repository");
@@ -74,6 +79,8 @@ public record PipelineConfiguration(
         this.disabledStrategies = List.copyOf(disabledStrategies == null ? List.of() : disabledStrategies);
         this.skipLibraries = List.copyOf(skipLibraries == null ? List.of() : skipLibraries);
         this.cveOverrideUpdateLevel = cveOverrideUpdateLevel == null ? UpdateLevel.PATCH : cveOverrideUpdateLevel;
+        this.customUpdateLevels = CustomUpdateLevelRules.parse(customUpdateLevels).descriptors();
+        this.cveOverrideCustomUpdateLevels = CustomUpdateLevelRules.parse(cveOverrideCustomUpdateLevels).descriptors();
         this.parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
                 ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
         this.upgradeAll = upgradeAll;
@@ -85,7 +92,8 @@ public record PipelineConfiguration(
                                  boolean ignoreLocalChanges) {
         this(schemaVersion, repository, workspaceRoot, pomsRoot, projects, updateLevel, overrideReview,
                 reportAvailable, apply, commit, push, ignoreLocalChanges, null, null, null, null,
-                List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false);
+                List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
+                List.of(), List.of());
     }
 
     public static PipelineConfiguration from(PipelineRequest request) {
@@ -94,14 +102,16 @@ public record PipelineConfiguration(
                 request.reportAvailable(), request.apply(), request.commit(), request.push(), request.ignoreLocalChanges(),
                 request.proxyHost(), request.proxyPort(), request.proxyUsername(), request.proxyPassword(),
                 request.disabledStrategies(), request.skipLibraries(), request.cveOverrideUpdateLevel(),
-                request.parentPropertyOverrideStrategy(), request.upgradeAll());
+                request.parentPropertyOverrideStrategy(), request.upgradeAll(), request.customUpdateLevels(),
+                request.cveOverrideCustomUpdateLevels());
     }
 
     public PipelineRequest toRequest(String workspaceId, PipelineMode mode) {
         return new PipelineRequest(workspaceId, Path.of(repository), Path.of(workspaceRoot), Path.of(pomsRoot),
                 projects, updateLevel, mode, overrideReview, reportAvailable, apply, commit, push, ignoreLocalChanges,
                 proxyHost, proxyPort, proxyUsername, proxyPassword, disabledStrategies, skipLibraries,
-                cveOverrideUpdateLevel, parentPropertyOverrideStrategy, upgradeAll);
+                cveOverrideUpdateLevel, parentPropertyOverrideStrategy, upgradeAll, customUpdateLevels,
+                cveOverrideCustomUpdateLevels);
     }
 
     private static String required(String value, String field) {
