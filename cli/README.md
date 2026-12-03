@@ -21,6 +21,10 @@ Opcje można podawać w postaci `--opcja wartość` albo `--opcja=wartość`. Li
 
 CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. `scan` wykrywa projekty Maven, analizuje zależności, wczytuje lub generuje raport, koreluje podatności i buduje plan. Zależnie od opcji może również sprawdzić override’y oraz zastosować plan. `override-review` wykonuje analizę Maven i przegląd override’ów bez raportu podatności. `apply` stosuje wcześniej zapisany plan albo plan z workspace.
 
+Podczas planowania wersji CLI uwzględnia repozytoria Maven z effective POM-u projektu,
+który deklaruje zewnętrznego parenta, a także globalne repozytoria domyślne. Dzięki temu
+wersje parentów mogą być wyszukiwane również w prywatnych feedach zdefiniowanych w projekcie.
+
 Program wymaga Javy oraz dostępnych poleceń Git i Maven. Dla źródła raportu `owasp` wymagany jest dostęp sieciowy do repozytoriów Maven i usług używanych przez OWASP Dependency-Check.
 
 ## KOMENDY
@@ -64,6 +68,12 @@ Stosuje istniejący plan. Wymaga dokładnie jednego źródła planu: `--plan` al
 `--projects LISTA`
 : Projekty Maven do uwzględnienia, podane jako lista `groupId:artifactId`, oddzielona przecinkami. Domyślnie `*`, czyli wszystkie wykryte projekty.
 
+`--managed-external-projects LISTA`
+: Lista zewnętrznych projektów Maven traktowanych jako zarządzane podczas planowania
+  strategii parentów. Element ma postać `groupId:artifactId`; znak `*` może być użyty
+  jako substring. Wartość jest listą rozdzielaną przecinkami i może być zapisana w JSON
+  jako `managedExternalProjects`.
+
 `--workspace-root KATALOG`
 : Katalog przechowujący workspace’y. Domyślnie `target/scafix/workspaces`.
 
@@ -79,11 +89,30 @@ Stosuje istniejący plan. Wymaga dokładnie jednego źródła planu: `--plan` al
 `--verbose`
 : Wypisuje szczegółowe informacje, w tym polecenia zewnętrzne, ich wyjście i stack trace wyjątków.
 
+`--result SUCCESS|UPGRADE`
+: Określa sposób mapowania wyniku operacji na kod procesu. `SUCCESS` używa kodów
+  standardowych, a `UPGRADE` sygnalizuje kodem `1`, że plan zawiera pozycje możliwe
+  do zastosowania.
+
 `--proxy-host HOST`, `--proxy-port PORT`
 : Konfigurują proxy HTTP dla dostępu do repozytoriów Maven. Host i port muszą być podane razem; port musi należeć do zakresu 1–65535.
 
 `--proxy-username UŻYTKOWNIK`, `--proxy-password HASŁO`
 : Opcjonalne dane uwierzytelniające proxy. Hasło wymaga podania użytkownika. Preferuj plik konfiguracyjny lub bezpieczne zarządzanie sekretami zamiast umieszczania hasła w historii powłoki.
+
+### Repozytoria Maven i poświadczenia
+
+Globalnym repozytorium domyślnym jest Maven Central. Dodatkowe repozytoria są
+odczytywane z effective POM-ów i są używane przy pobieraniu wersji zależności,
+parentów oraz importowanych BOM-ów. Dla zewnętrznego parenta używane są repozytoria
+z effective POM-u projektu, który tego parenta deklaruje, połączone z repozytoriami
+globalnymi.
+
+Poświadczenia repozytoriów są dopasowywane po `repositoryId`/`serverId` z pliku
+Maven `settings.xml` (domyślnie `${user.home}/.m2/settings.xml`). Jawne poświadczenia
+przekazane w konfiguracji repozytorium mają pierwszeństwo. Hasła zaszyfrowane w formacie
+Maven `{...}` nie są odszyfrowywane przez CLI i powodują ostrzeżenie. Brak pliku
+`settings.xml` nie jest błędem, jeśli repozytorium nie wymaga uwierzytelnienia.
 
 ### Opcje `scan`
 
@@ -126,6 +155,33 @@ Stosuje istniejący plan. Wymaga dokładnie jednego źródła planu: `--plan` al
 : Analogiczna lista reguł używana wyłącznie przy rekomendacjach
   `CVE_OVERRIDE`; przy braku dopasowania stosowany jest
   `cveOverrideUpdateLevel`.
+
+`--update-level-pattern LISTA`
+: Definiuje reguły `groupId:artifactId:regex` dopasowywane do całej wersji.
+  Obie wersje muszą pasować przez `Matcher.matches()`, a grupy przechwytujące
+  muszą mieć identyczne wartości. Pattern zastępuje `update-level` i jego
+  regułę `customUpdateLevels` dla dopasowanej biblioteki; nie ma dodatkowego,
+  wbudowanego dopasowania kwalifikatora po `-`.
+
+`--cve-override-update-level-pattern LISTA`
+: Analogiczne reguły używane wyłącznie dla rekomendacji `CVE_OVERRIDE`.
+
+Kolejność wyboru poziomu aktualizacji dla biblioteki jest następująca:
+
+1. `--update-level-pattern`, jeśli reguła pasuje do `groupId:artifactId`;
+2. `--custom-update-level`, jeśli reguła pasuje do `groupId:artifactId`;
+3. `--update-level` przekazany w CLI;
+4. `updateLevel` z pliku wskazanego przez `--config`;
+5. `updateLevel` z `workspace/config.json` przy `--continue`;
+6. wartość domyślna `MINOR`.
+
+Dla strategii `CVE_OVERRIDE` analogiczne reguły z prefiksem
+`cve-override-` są rozpatrywane w pierwszej kolejności. Następnie używany jest
+`cveOverrideUpdateLevel` z CLI, konfiguracji `--config`, konfiguracji workspace’u,
+a na końcu `PATCH`. Dopasowanie przez pattern nie stosuje dodatkowej reguły
+kwalifikatora wersji po znaku `-`; wymagane zachowanie należy opisać bezpośrednio
+w wyrażeniu regularnym.
+
 
 `--ambiguous-strategy STRATEGIA`
 : Sposób wyboru wystąpień, gdy ta sama biblioteka ma wiele ścieżek. Obsługiwane wartości: `SKIP`, `COMMON_SOURCE`, `ALL`, `SHALLOWEST`, `PREFER_ROOT`, `PREFER_DIRECT`. Domyślnie `COMMON_SOURCE`.
@@ -180,18 +236,21 @@ Opcje `--repository`, `--config`, `--workspace-root`, `--poms-root`, `--verbose`
 ## KONFIGURACJA JSON
 
 Reguły poziomu aktualizacji można zapisać jako tablice `customUpdateLevels` oraz
-`cveOverrideCustomUpdateLevels`, np.:
+`cveOverrideCustomUpdateLevels`, `updateLevelPatterns` oraz
+`cveOverrideUpdateLevelPatterns`, np.:
 
 ```json
 {
   "updateLevel": "MINOR",
   "customUpdateLevels": ["org.springframework.boot:*:PATCH"],
   "cveOverrideUpdateLevel": "PATCH",
-  "cveOverrideCustomUpdateLevels": ["org.apache:*:PATCH"]
+  "cveOverrideCustomUpdateLevels": ["org.apache:*:PATCH"],
+  "updateLevelPatterns": ["org.example:library:.*-line-(\\d+)-.*"],
+  "cveOverrideUpdateLevelPatterns": ["org.example:library:.*-line-(\\d+)-.*"]
 }
 ```
 
-Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `skipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
+Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `managedExternalProjects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `updateLevelPatterns`, `cveOverrideUpdateLevelPatterns`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `skipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
 
 W konfiguracji JSON parametr ma nazwę `threads` i przyjmuje dodatnią liczbę całkowitą.
 
@@ -201,6 +260,7 @@ Przykład:
 {
   "repository": "C:/work/my-project",
   "projects": ["com.example:service"],
+  "managedExternalProjects": ["org.springframework.boot:spring-boot-starter-parent"],
   "reportSource": "file",
   "reportInput": "C:/reports/dependency-check-report.json",
   "updateLevel": "MINOR",
@@ -302,7 +362,7 @@ Po skanowaniu CLI stosuje plan, tworzy commit i wysyła go na branch `security-u
 
 ## ZOBACZ TAKŻE
 
-[`../README.md`](../README.md), [`../strategies.md`](../strategies.md), [`../RELEASE_NOTES.md`](../RELEASE_NOTES.md)
+[`../README.md`](../README.md), [`../RELEASE_NOTES.md`](../RELEASE_NOTES.md)
 
 ## INTERPRETACJA KODU WYJŚCIA
 

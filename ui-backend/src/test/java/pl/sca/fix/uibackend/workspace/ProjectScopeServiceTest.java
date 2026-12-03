@@ -43,8 +43,8 @@ class ProjectScopeServiceTest {
         var projects = service.discover(id);
 
         assertEquals(1, projects.size());
-        assertEquals("com.example:service", projects.getFirst().coordinate());
-        assertEquals(true, projects.getFirst().analysisSelected());
-        assertEquals(false, projects.getFirst().editableSelected());
+        assertEquals("com.example:service", projects.get(0).coordinate());
+        assertEquals(true, projects.get(0).analysisSelected());
+        assertEquals(false, projects.get(0).editableSelected());
     }
 }

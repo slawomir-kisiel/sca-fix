@@ -180,13 +180,13 @@ public final class VersionSourceResolver {
         if (sourceLine != null) {
             List<PomSourceModelReader.DependencyDefinition> exact = definitions.stream()
                     .filter(item -> item.versionLine() == sourceLine || item.startLine() == sourceLine).toList();
-            if (exact.size() == 1) return exact.getFirst();
+            if (exact.size() == 1) return exact.get(0);
             if (exact.size() > 1) return null;
         }
         List<PomSourceModelReader.DependencyDefinition> sameSection = definitions.stream()
                 .filter(item -> item.section() == effectiveSection).toList();
-        if (sameSection.size() == 1) return sameSection.getFirst();
-        return definitions.size() == 1 ? definitions.getFirst() : null;
+        if (sameSection.size() == 1) return sameSection.get(0);
+        return definitions.size() == 1 ? definitions.get(0) : null;
     }
 
     private static String versionExpression(EffectivePom.Dependency dependency) {

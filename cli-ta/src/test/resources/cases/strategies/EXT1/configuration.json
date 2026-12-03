@@ -1,0 +1,10 @@
+{
+  "overrideReview": false,
+  "updateLevel": "MINOR",
+  "reportSource": "file",
+  "ambiguousStrategy": "ALL",
+  "projects": ["*"],
+  "managedExternalProjects": ["scafixfixture.external:parent-parent-ext1"],
+  "parentPropertyOverrideStrategy": "PROJECT",
+  "cveOverrideUpdateLevel": "MINOR"
+}

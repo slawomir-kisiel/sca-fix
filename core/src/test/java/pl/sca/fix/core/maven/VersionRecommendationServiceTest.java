@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.report.UpdateLevel;
 
 class VersionRecommendationServiceTest {
@@ -65,6 +66,20 @@ class VersionRecommendationServiceTest {
         assertEquals("2.4.0-SNAPSHOT", qualified.recommendedVersion());
         assertEquals(List.of("2.4.0"),
                 rejection(qualified, "QUALIFIER_MISMATCH").versions());
+    }
+
+    @Test
+    void usesPatternInsteadOfBuiltInQualifierAndUpdateLevelRules() {
+        UpdateLevelPatternRules rules = UpdateLevelPatternRules.parse(List.of(
+                "g:a:.*-springboot-(\\d+)\\..*"));
+
+        VersionRecommendation result = service.recommend("g", "a", "26.11.326-springboot-4.1.2",
+                entries("26.12.100-springboot-4.2.0", "26.12.200-springboot-5.0.0",
+                        "27.0.0-springboot-4.3.0"), UpdateLevel.PATCH, rules);
+
+        assertEquals("27.0.0-springboot-4.3.0", result.recommendedVersion());
+        assertEquals(List.of("26.12.200-springboot-5.0.0"),
+                rejection(result, "VERSION_PATTERN_MISMATCH").versions());
     }
 
     private static VersionRejection rejection(VersionRecommendation result, String code) {

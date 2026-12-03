@@ -71,7 +71,7 @@ public final class PlanningPlanAssembler {
     }
 
     private static PlanItem toPlanItem(List<StrategyDecision> group, Path repository, String commitSha) {
-        StrategyDecision first = group.getFirst();
+        StrategyDecision first = group.get(0);
         List<String> libraries = group.stream().flatMap(item -> item.affectedLibraries().stream()).distinct().sorted().toList();
         List<String> cves = group.stream().flatMap(item -> item.affectedCves().stream()).distinct().sorted().toList();
         Map<String, String> details = new LinkedHashMap<>();
@@ -85,7 +85,7 @@ public final class PlanningPlanAssembler {
         String pomPath = repository.relativize(first.targetProject().pomPath().toAbsolutePath().normalize())
                 .toString().replace('\\', '/');
         String identity = physicalKey(first) + "|" + first.currentVersion() + "|" + first.targetVersion();
-        String cve = cves.isEmpty() ? null : cves.getFirst();
+        String cve = cves.isEmpty() ? null : cves.get(0);
         String occurrence = group.stream().flatMap(item -> item.occurrences().stream())
                 .map(occurrenceItem -> occurrenceItem.pathId()).distinct().sorted().findFirst().orElse(null);
         PlanFinding finding = cve == null ? null : new PlanFinding(cve, "CANONICAL_REPORT", occurrence);
@@ -103,7 +103,7 @@ public final class PlanningPlanAssembler {
                 : decision.targetProject().pomPath().toAbsolutePath().normalize().toString();
         String target = switch (decision.strategy()) {
             case PROPERTY, PARENT_PROPERTY_OVERRIDE, REMOVE_PROPERTY -> "property:" + decision.propertyName();
-            case UPGRADE_PARENT -> "parent:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId()
+            case UPGRADE_PARENT, UPGRADE_EXT_PARENT -> "parent:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId()
                     + ":" + String.join(",", decision.targetElements());
             case DIRECT_DEPENDENCY -> "dependencies:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
             case DEPENDENCY_MANAGEMENT -> "dependencyManagement:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
@@ -115,6 +115,7 @@ public final class PlanningPlanAssembler {
     private static int strategyRank(String strategy) {
         return switch (strategy) {
             case "UPGRADE_PARENT" -> 0;
+            case "UPGRADE_EXT_PARENT" -> 1;
             case "PARENT_PROPERTY_OVERRIDE" -> 1;
             default -> 2;
         };

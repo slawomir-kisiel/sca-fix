@@ -2,7 +2,9 @@ package pl.sca.fix.cli;
 
 import java.nio.file.Path;
 import java.nio.file.Files;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Consumer;
 import org.slf4j.Logger;
@@ -54,8 +56,15 @@ public final class CliPipelineRunner {
                 configuration.proxyHost(), configuration.proxyPort(), configuration.proxyUsername(), configuration.proxyPassword(),
                 configuration.disabledStrategies(), configuration.skipLibraries(), configuration.cveOverrideUpdateLevel(),
                 configuration.parentPropertyOverrideStrategy(), upgradeAll, configuration.customUpdateLevels(),
-                configuration.cveOverrideCustomUpdateLevels());
+                configuration.cveOverrideCustomUpdateLevels(), configuration.updateLevelPatterns(),
+                configuration.cveOverrideUpdateLevelPatterns(), configuration.managedExternalProjects(),
+                configuration.reportSource(), configuration.reportInput(), configuration.reportOutput(), configuration.plan(),
+                configuration.ambiguousStrategy(), configuration.versionInfoTtl(), configuration.verbose(), configuration.threads(),
+                configuration.resultMode().name(), configuration.nvdApiKey(), configuration.nvdApiServerId(),
+                configuration.ossIndexServerId(), configuration.dependencyCheckVersion(), configuration.reportFormat(),
+                configuration.pushBranch());
 
+        LOG.info("Resolved CLI configuration {}", resolvedConfiguration(configuration));
         LOG.info("Starting CLI pipeline command={} mode={} workspaceId={}", configuration.command(), mode,
                 configuration.workspaceId());
         output.accept("Starting " + configuration.command().name().toLowerCase() + " pipeline");
@@ -105,6 +114,57 @@ public final class CliPipelineRunner {
                 + " | stage=" + summary.stage() + " | completed=" + summary.completedStages()
                 + " | failed=" + summary.failedStages() + " | warnings=" + summary.warningCount()
                 + " | errors=" + summary.errorCount();
+    }
+
+    private static Map<String, Object> resolvedConfiguration(CliConfiguration configuration) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("command", configuration.command());
+        values.put("scanMode", configuration.scanMode());
+        values.put("workspaceId", configuration.workspaceId());
+        values.put("repository", configuration.repository());
+        values.put("projects", configuration.projects());
+        values.put("reportSource", configuration.reportSource());
+        values.put("reportInput", configuration.reportInput());
+        values.put("reportOutput", configuration.reportOutput());
+        values.put("plan", configuration.plan());
+        values.put("updateLevel", configuration.updateLevel());
+        values.put("ambiguousStrategy", configuration.ambiguousStrategy());
+        values.put("versionInfoTtl", configuration.versionInfoTtl());
+        values.put("ignoreLocalChanges", configuration.ignoreLocalChanges());
+        values.put("commit", configuration.commit());
+        values.put("pushBranch", configuration.pushBranch());
+        values.put("overrideReview", configuration.overrideReview());
+        values.put("configFile", configuration.configFile());
+        values.put("workspaceRoot", configuration.workspaceRoot());
+        values.put("pomsRoot", configuration.pomsRoot());
+        values.put("verbose", configuration.verbose());
+        values.put("proxyHost", configuration.proxyHost());
+        values.put("proxyPort", configuration.proxyPort());
+        values.put("proxyUsername", configuration.proxyUsername());
+        values.put("proxyPassword", mask(configuration.proxyPassword()));
+        values.put("apply", configuration.apply());
+        values.put("disabledStrategies", configuration.disabledStrategies());
+        values.put("skipLibraries", configuration.skipLibraries());
+        values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());
+        values.put("nvdApiKey", mask(configuration.nvdApiKey()));
+        values.put("nvdApiServerId", configuration.nvdApiServerId());
+        values.put("ossIndexServerId", configuration.ossIndexServerId());
+        values.put("dependencyCheckVersion", configuration.dependencyCheckVersion());
+        values.put("reportFormat", configuration.reportFormat());
+        values.put("parentPropertyOverrideStrategy", configuration.parentPropertyOverrideStrategy());
+        values.put("threads", configuration.threads());
+        values.put("resultMode", configuration.resultMode());
+        values.put("upgradeAll", configuration.upgradeAll());
+        values.put("customUpdateLevels", configuration.customUpdateLevels());
+        values.put("cveOverrideCustomUpdateLevels", configuration.cveOverrideCustomUpdateLevels());
+        values.put("updateLevelPatterns", configuration.updateLevelPatterns());
+        values.put("cveOverrideUpdateLevelPatterns", configuration.cveOverrideUpdateLevelPatterns());
+        values.put("managedExternalProjects", configuration.managedExternalProjects());
+        return values;
+    }
+
+    private static String mask(String value) {
+        return value == null || value.isBlank() ? value : "***";
     }
 
     static String formatDuration(long elapsedNanos) {

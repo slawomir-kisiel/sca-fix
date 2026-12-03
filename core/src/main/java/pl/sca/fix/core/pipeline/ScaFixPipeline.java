@@ -83,7 +83,14 @@ public final class ScaFixPipeline {
                         request.proxyPort(), request.proxyUsername(), request.proxyPassword(), request.disabledStrategies(),
                         effectiveRequest.skipLibraries(), effectiveRequest.cveOverrideUpdateLevel(),
                         effectiveRequest.parentPropertyOverrideStrategy(), effectiveRequest.upgradeAll(),
-                        effectiveRequest.customUpdateLevels(), effectiveRequest.cveOverrideCustomUpdateLevels());
+                        effectiveRequest.customUpdateLevels(), effectiveRequest.cveOverrideCustomUpdateLevels(),
+                        effectiveRequest.updateLevelPatterns(), effectiveRequest.cveOverrideUpdateLevelPatterns(),
+                        effectiveRequest.managedExternalProjects(), effectiveRequest.reportSource(),
+                        effectiveRequest.reportInput(), effectiveRequest.reportOutput(), effectiveRequest.plan(),
+                        effectiveRequest.ambiguousStrategy(), effectiveRequest.versionInfoTtl(), effectiveRequest.verbose(),
+                        effectiveRequest.threads(), effectiveRequest.resultMode(), effectiveRequest.nvdApiKey(),
+                        effectiveRequest.nvdApiServerId(), effectiveRequest.ossIndexServerId(),
+                        effectiveRequest.dependencyCheckVersion(), effectiveRequest.reportFormat(), effectiveRequest.pushBranch());
             }
         } else {
             store.saveConfiguration(state.workspaceId(), PipelineConfiguration.from(request));

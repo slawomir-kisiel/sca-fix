@@ -55,14 +55,18 @@ public final class AutomaticPlanningPreview {
         UpdateLevel updateLevel = UpdateLevel.parse(options.getOrDefault("update-level", "MINOR"));
         PlanningOverrideReviewResult review = hasFlag(args, "override-review")
                 ? planner.reviewOverrides(projects, List.of(), versions, repository, options.get("commit-sha"),
-                        UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")))
+                        UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
+                        patterns(options.get("cve-override-update-level-pattern")))
                 : null;
-        AutomaticPlanningResult result = planner.plan(report, correlation, projects, List.of(), versions,
+        AutomaticPlanningResult result = planner.plan(report, correlation, projects, List.of(),
+                PlanningVersionCatalog.complete(versions),
                 repository, options.get("commit-sha"), updateLevel,
                 UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
                 AmbiguousStrategy.parse(options.getOrDefault("ambiguous-strategy", "COMMON_SOURCE")),
                 ParentPropertyOverrideStrategy.valueOf(options.getOrDefault("parent-property-override-strategy", "PROJECT")
-                        .toUpperCase()), hasFlag(args, "override-review"), review);
+                        .toUpperCase()), hasFlag(args, "override-review"), review,
+                    CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty(),
+                    patterns(options.get("update-level-pattern")), patterns(options.get("cve-override-update-level-pattern")));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();
         Files.createDirectories(output.getParent());
         Files.write(output, new PlanDocumentJsonCodec().write(result.plan()));
@@ -114,5 +118,10 @@ public final class AutomaticPlanningPreview {
     private static boolean hasFlag(String[] args, String flag) {
         for (String arg : args) if (("--" + flag).equals(arg)) return true;
         return false;
+    }
+
+    private static UpdateLevelPatternRules patterns(String value) {
+        return UpdateLevelPatternRules.parse(value == null || value.isBlank() ? List.of()
+                : java.util.Arrays.stream(value.split(",", -1)).toList());
     }
 }

@@ -108,7 +108,7 @@ class PlanningOverrideReviewerTest {
                 new FakeMaven(true, "2.0.0"), temporaryDirectory.resolve("probe"))
                 .review(List.of(project), temporaryDirectory, "commit", null);
 
-        assertEquals(OverrideReviewStatus.INCONCLUSIVE, result.entries().getFirst().status());
+        assertEquals(OverrideReviewStatus.INCONCLUSIVE, result.entries().get(0).status());
         assertTrue(result.errors().stream().anyMatch(issue -> issue.reason().equals("MAVEN_ANALYSIS_FAILED")));
         assertEquals(original, Files.readString(pom));
     }
@@ -287,7 +287,7 @@ class PlanningOverrideReviewerTest {
                 temporaryDirectory.resolve("probe")).review(List.of(project), List.of(), Map.of(),
                 temporaryDirectory, "commit", UpdateLevel.MINOR);
 
-        assertEquals(OverrideReviewStatus.INCONCLUSIVE, result.entries().getFirst().status());
+        assertEquals(OverrideReviewStatus.INCONCLUSIVE, result.entries().get(0).status());
         assertTrue(result.errors().stream().anyMatch(issue -> issue.reason().equals("PARENT_PROPERTY_VALUE_UNRESOLVED")));
         assertTrue(result.decisions().isEmpty());
         assertEquals(0, maven.effectivePomCalls);
@@ -436,7 +436,7 @@ class PlanningOverrideReviewerTest {
 
         assertEquals(2, maven.effectivePomCalls);
         assertEquals(1, result.decisions().size());
-        assertEquals(projectPom, result.decisions().getFirst().targetProject().pomPath());
+        assertEquals(projectPom, result.decisions().get(0).targetProject().pomPath());
         assertEquals(OverrideReviewStatus.REDUNDANT, result.entries().get(0).status());
         assertEquals(OverrideReviewStatus.INCONCLUSIVE, result.entries().get(1).status());
         assertTrue(result.warnings().stream().anyMatch(issue ->

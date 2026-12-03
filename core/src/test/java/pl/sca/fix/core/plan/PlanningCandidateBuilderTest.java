@@ -53,7 +53,7 @@ class PlanningCandidateBuilderTest {
                 UpdateLevel.MINOR, AmbiguousStrategy.COMMON_SOURCE);
 
         assertEquals(1, result.candidates().size());
-        PlanningCandidate candidate = result.candidates().getFirst();
+        PlanningCandidate candidate = result.candidates().get(0);
         assertEquals("platform.version", candidate.source().propertyName());
         assertEquals("1.2", candidate.targetVersion());
         assertEquals(List.of("org.example:lib-a:1.0", "org.example:lib-b:1.0"), candidate.affectedLibraries());
@@ -84,7 +84,7 @@ class PlanningCandidateBuilderTest {
                 UpdateLevel.MINOR, AmbiguousStrategy.COMMON_SOURCE);
 
         assertTrue(result.candidates().isEmpty());
-        assertEquals("NO_COMMON_SAFE_VERSION", result.warnings().getFirst().reason());
+        assertEquals("NO_COMMON_SAFE_VERSION", result.warnings().get(0).reason());
     }
 
     @Test
@@ -107,8 +107,8 @@ class PlanningCandidateBuilderTest {
                 UpdateLevel.MINOR, AmbiguousStrategy.COMMON_SOURCE);
 
         assertTrue(result.candidates().isEmpty());
-        assertEquals("NO_UPDATE_AVAILABLE", result.warnings().getFirst().reason());
-        assertTrue(result.warnings().getFirst().message().contains("org.example:lib-a:1.1"));
+        assertEquals("NO_UPDATE_AVAILABLE", result.warnings().get(0).reason());
+        assertTrue(result.warnings().get(0).message().contains("org.example:lib-a:1.1"));
     }
 
     @Test
@@ -136,9 +136,9 @@ class PlanningCandidateBuilderTest {
                 repository, UpdateLevel.MINOR, UpdateLevel.PATCH, AmbiguousStrategy.COMMON_SOURCE);
 
         assertTrue(result.candidates().isEmpty());
-        assertEquals("VERSION_CANDIDATES_UNAVAILABLE", result.warnings().getFirst().reason());
-        assertTrue(result.warnings().getFirst().message().contains("org.example:lib-b"));
-        assertTrue(result.warnings().getFirst().message().contains("repository metadata request failed"));
+        assertEquals("VERSION_CANDIDATES_UNAVAILABLE", result.warnings().get(0).reason());
+        assertTrue(result.warnings().get(0).message().contains("org.example:lib-b"));
+        assertTrue(result.warnings().get(0).message().contains("repository metadata request failed"));
     }
 
     @Test
@@ -158,7 +158,7 @@ class PlanningCandidateBuilderTest {
                 UpdateLevel.MINOR, AmbiguousStrategy.ALL);
 
         assertEquals(1, result.candidates().size());
-        assertEquals(List.of("app/direct"), result.candidates().getFirst().occurrences().stream()
+        assertEquals(List.of("app/direct"), result.candidates().get(0).occurrences().stream()
                 .map(DependencyTreeOccurrence::pathId).toList());
     }
 
@@ -172,7 +172,7 @@ class PlanningCandidateBuilderTest {
                 List.of(), Map.of(), repository, UpdateLevel.MINOR, AmbiguousStrategy.SKIP);
 
         assertTrue(result.candidates().isEmpty());
-        assertEquals("AMBIGUOUS_OCCURRENCE", result.warnings().getFirst().reason());
+        assertEquals("AMBIGUOUS_OCCURRENCE", result.warnings().get(0).reason());
     }
 
     private PlanningProject project(Path pom, List<EffectivePom.Dependency> dependencies) {

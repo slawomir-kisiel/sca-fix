@@ -75,6 +75,9 @@ public final class CliConfigurationPreview {
                 new String[]{"--cve-override-update-level MAJOR|MINOR|PATCH", "Poziom tylko dla CVE_OVERRIDE; domyślnie PATCH."},
                 new String[]{"--custom-update-level <lista>", "Poziom per biblioteka, np. org.springframework.boot:*:PATCH."},
                 new String[]{"--cve-override-custom-update-level <lista>", "Poziom per biblioteka dla CVE_OVERRIDE."},
+                new String[]{"--update-level-pattern <lista>", "Regex zgodności pełnej wersji biblioteki."},
+                new String[]{"--cve-override-update-level-pattern <lista>", "Regex zgodności pełnej wersji dla CVE_OVERRIDE."},
+                new String[]{"--managed-external-projects <lista>", "Zarządzane zewnętrzne projekty groupId:artifactId; wildcardy, lista po przecinku."},
                 new String[]{"--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT", "Miejsce tworzenia override property parenta; domyślnie PROJECT."},
                 new String[]{"--ambiguous-strategy SKIP|COMMON_SOURCE|SHALLOWEST|ALL", "Strategia obsługi niejednoznacznych wystąpień."},
                 new String[]{"--version-info-ttl <R1d,S10m>", "TTL cache wersji release/snapshot."},
@@ -170,6 +173,9 @@ public final class CliConfigurationPreview {
         System.out.println("  --cve-override-update-level MAJOR|MINOR|PATCH  Poziom tylko dla strategii CVE_OVERRIDE; domyslnie PATCH.");
         System.out.println("  --custom-update-level <lista>   Poziom per biblioteka, np. org.springframework.boot:*:PATCH.");
         System.out.println("  --cve-override-custom-update-level <lista>   Poziom per biblioteka dla CVE_OVERRIDE.");
+        System.out.println("  --update-level-pattern <lista>   Regex zgodności pełnej wersji biblioteki.");
+        System.out.println("  --cve-override-update-level-pattern <lista>   Regex zgodności pełnej wersji dla CVE_OVERRIDE.");
+        System.out.println("  --managed-external-projects <lista>   Zewnętrzne projekty groupId:artifactId, lista po przecinku.");
         System.out.println("  --parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT");
         System.out.println("  --ambiguous-strategy SKIP|COMMON_SOURCE|SHALLOWEST|ALL");
         System.out.println("  --version-info-ttl <R1d,S10m>  TTL cache wersji release/snapshot.");

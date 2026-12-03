@@ -31,6 +31,7 @@ public final class VersionCacheService {
     private final Path cacheRoot;
     private final Duration blockedDuration;
     private final VersionLookupRequest.ProxySettings proxy;
+    private final MavenSettingsCredentialsResolver credentialsResolver;
     private final ObjectMapper mapper = new ObjectMapper().findAndRegisterModules()
             .enable(SerializationFeature.INDENT_OUTPUT);
 
@@ -42,12 +43,21 @@ public final class VersionCacheService {
     public VersionCacheService(FileSystemPort fileSystem, VersionRepositoryClientPort client,
                                ClockPort clock, Path cacheRoot, Duration blockedDuration,
                                VersionLookupRequest.ProxySettings proxy) {
+        this(fileSystem, client, clock, cacheRoot, blockedDuration, proxy,
+                new MavenSettingsCredentialsResolver());
+    }
+
+    public VersionCacheService(FileSystemPort fileSystem, VersionRepositoryClientPort client,
+                               ClockPort clock, Path cacheRoot, Duration blockedDuration,
+                               VersionLookupRequest.ProxySettings proxy,
+                               MavenSettingsCredentialsResolver credentialsResolver) {
         this.fileSystem = Objects.requireNonNull(fileSystem, "fileSystem must not be null");
         this.client = Objects.requireNonNull(client, "client must not be null");
         this.clock = Objects.requireNonNull(clock, "clock must not be null");
         this.cacheRoot = Objects.requireNonNull(cacheRoot, "cacheRoot must not be null").toAbsolutePath().normalize();
         this.blockedDuration = positive(blockedDuration, "blockedDuration");
         this.proxy = proxy;
+        this.credentialsResolver = Objects.requireNonNull(credentialsResolver, "credentialsResolver must not be null");
     }
 
     public VersionCacheResult findVersions(String groupId, String artifactId,
@@ -55,13 +65,14 @@ public final class VersionCacheService {
                                            VersionInfoTtl ttl, Duration timeout) {
         Objects.requireNonNull(ttl, "ttl must not be null");
         Objects.requireNonNull(timeout, "timeout must not be null");
-        List<MavenRepositorySpec> configured = unique(repositories);
+        MavenSettingsCredentialsResolver.Resolution credentials = credentialsResolver.resolve(repositories);
+        List<MavenRepositorySpec> configured = unique(credentials.repositories());
         Path path = cachePath(groupId, artifactId);
         CacheRead cacheRead = read(path, groupId, artifactId);
         VersionCacheDocument cached = cacheRead.document();
         Instant now = clock.now();
         List<RepositoryState> states = new ArrayList<>();
-        List<String> warnings = new ArrayList<>();
+        List<String> warnings = new ArrayList<>(credentials.warnings());
         boolean network = false;
 
         for (MavenRepositorySpec repository : configured) {

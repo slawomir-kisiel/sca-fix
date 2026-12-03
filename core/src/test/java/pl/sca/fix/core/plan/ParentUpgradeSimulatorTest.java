@@ -73,7 +73,7 @@ class ParentUpgradeSimulatorTest {
         assertEquals(3, result.decisions().size());
         assertEquals(2, result.decisions().stream().filter(item -> item.strategy() == PlanningStrategy.UPGRADE_PARENT).count());
         assertTrue(result.decisions().stream().anyMatch(item -> item.strategy() == PlanningStrategy.CVE_OVERRIDE));
-        assertEquals("REPLAN_WARNING", result.warnings().getFirst().reason());
+        assertEquals("REPLAN_WARNING", result.warnings().get(0).reason());
         assertEquals(originalShared, Files.readString(sharedPom));
         assertEquals(originalApp, Files.readString(appPom));
         assertEquals(originalWorker, Files.readString(workerPom));
@@ -102,7 +102,7 @@ class ParentUpgradeSimulatorTest {
 
         assertFalse(result.successful());
         assertTrue(result.decisions().isEmpty());
-        assertEquals("PARENT_REPLAN_MAVEN_FAILED", result.errors().getFirst().reason());
+        assertEquals("PARENT_REPLAN_MAVEN_FAILED", result.errors().get(0).reason());
         assertEquals(original, Files.readString(sharedPom));
     }
 
@@ -140,11 +140,11 @@ class ParentUpgradeSimulatorTest {
         assertEquals(1, maven.calls);
         assertEquals(1, replans[0]);
         assertEquals(1, result.decisions().size());
-        assertEquals(PlanningStrategy.CVE_OVERRIDE, result.decisions().getFirst().strategy());
-        assertEquals("BOM_UPGRADE_REJECTED", result.warnings().getFirst().reason());
-        assertTrue(result.warnings().getFirst().message().contains("org.example:platform-bom"));
-        assertTrue(result.warnings().getFirst().message().contains("projectId=app"));
-        assertTrue(result.warnings().getFirst().message().contains("opentelemetry-exporter-jaeger"));
+        assertEquals(PlanningStrategy.CVE_OVERRIDE, result.decisions().get(0).strategy());
+        assertEquals("BOM_UPGRADE_REJECTED", result.warnings().get(0).reason());
+        assertTrue(result.warnings().get(0).message().contains("org.example:platform-bom"));
+        assertTrue(result.warnings().get(0).message().contains("projectId=app"));
+        assertTrue(result.warnings().get(0).message().contains("opentelemetry-exporter-jaeger"));
         assertEquals(original, Files.readString(pom));
     }
 
@@ -164,7 +164,7 @@ class ParentUpgradeSimulatorTest {
                 ignored -> new StrategyResolution(List.of(), List.of(), List.of()));
 
         assertFalse(result.successful());
-        assertEquals("PARENT_UPGRADE_CONFLICT", result.errors().getFirst().reason());
+        assertEquals("PARENT_UPGRADE_CONFLICT", result.errors().get(0).reason());
         assertEquals(0, maven.calls);
         assertEquals(original, Files.readString(pom));
     }

@@ -77,6 +77,8 @@ właściwości używają camelCase; listy pozostają rozdzielane przecinkami.
 | `--cve-override-update-level` | `scaFix.cveOverrideUpdateLevel` | Domyślnie `PATCH`. |
 | `--custom-update-level` | `scaFix.customUpdateLevels` | Lista reguł `groupId:artifactId:level`; `*` oznacza substring. |
 | `--cve-override-custom-update-level` | `scaFix.cveOverrideCustomUpdateLevels` | Reguły poziomu używane wyłącznie dla `CVE_OVERRIDE`. |
+| `--update-level-pattern` | `scaFix.updateLevelPatterns` | Regex zgodności pełnej wersji biblioteki. |
+| `--cve-override-update-level-pattern` | `scaFix.cveOverrideUpdateLevelPatterns` | Regex zgodności pełnej wersji używany wyłącznie dla `CVE_OVERRIDE`. |
 | `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `PROJECT`. |
 | `--ambiguous-strategy` | `scaFix.ambiguousStrategy` | Domyślnie `COMMON_SOURCE`. |
 | `--version-info-ttl` | `scaFix.versionInfoTtl` | Domyślnie `R1d,S10m`. |

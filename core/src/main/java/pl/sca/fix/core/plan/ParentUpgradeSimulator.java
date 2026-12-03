@@ -201,7 +201,7 @@ public final class ParentUpgradeSimulator {
                 continue;
             }
             String element = decision.targetElements().isEmpty()
-                    ? "/project/parent/version" : decision.targetElements().getFirst();
+                    ? "/project/parent/version" : decision.targetElements().get(0);
             String targetKey = decision.targetProject().pomPath().toAbsolutePath().normalize() + "|"
                     + decision.artifact().groupId() + ":" + decision.artifact().artifactId() + "|" + element;
             StrategyDecision previous = targets.putIfAbsent(targetKey, decision);

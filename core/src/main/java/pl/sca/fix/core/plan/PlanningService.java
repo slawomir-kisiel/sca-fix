@@ -46,7 +46,14 @@ public final class PlanningService {
     public PlanningOverrideReviewResult reviewOverrides(List<PlanningProject> projects, List<ProjectTree> trees,
             Map<String, List<VersionCacheDocument.VersionEntry>> versions, Path repository,
             String commitSha, UpdateLevel updateLevel) {
-        return overrideReviewer.review(projects, trees, versions, repository, commitSha, updateLevel);
+        return reviewOverrides(projects, trees, versions, repository, commitSha, updateLevel,
+                UpdateLevelPatternRules.empty());
+    }
+
+    public PlanningOverrideReviewResult reviewOverrides(List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, Path repository,
+            String commitSha, UpdateLevel updateLevel, UpdateLevelPatternRules patternRules) {
+        return overrideReviewer.review(projects, trees, versions, repository, commitSha, updateLevel, patternRules);
     }
 
     public PlanningOverrideReviewer overrideReviewer() { return overrideReviewer; }
@@ -59,7 +66,8 @@ public final class PlanningService {
             boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides) {
         return plan(report, correlation, projects, trees, PlanningVersionCatalog.complete(versions), repository,
                 commitSha, updateLevel, cveOverrideUpdateLevel, ambiguousStrategy, parentOverrideStrategy,
-                overrideReview, reviewedOverrides, CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty());
+                overrideReview, reviewedOverrides, CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty(),
+                UpdateLevelPatternRules.empty(), UpdateLevelPatternRules.empty(), ManagedExternalProjectRules.empty());
     }
 
     public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
@@ -69,7 +77,8 @@ public final class PlanningService {
             boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides) {
         return plan(report, correlation, projects, trees, versionCatalog, repository, commitSha, updateLevel,
                 cveOverrideUpdateLevel, ambiguousStrategy, parentOverrideStrategy, overrideReview, reviewedOverrides,
-                CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty());
+                CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty(),
+                UpdateLevelPatternRules.empty(), UpdateLevelPatternRules.empty(), ManagedExternalProjectRules.empty());
     }
 
     public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
@@ -78,13 +87,41 @@ public final class PlanningService {
             AmbiguousStrategy ambiguousStrategy, ParentPropertyOverrideStrategy parentOverrideStrategy,
             boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides,
             CustomUpdateLevelRules customRules, CustomUpdateLevelRules cveOverrideCustomRules) {
+        return plan(report, correlation, projects, trees, versionCatalog, repository, commitSha, updateLevel,
+                cveOverrideUpdateLevel, ambiguousStrategy, parentOverrideStrategy, overrideReview,
+                reviewedOverrides, customRules, cveOverrideCustomRules, UpdateLevelPatternRules.empty(),
+                UpdateLevelPatternRules.empty(), ManagedExternalProjectRules.empty());
+    }
+
+    public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
+            List<PlanningProject> projects, List<ProjectTree> trees, PlanningVersionCatalog versionCatalog,
+            Path repository, String commitSha, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
+            AmbiguousStrategy ambiguousStrategy, ParentPropertyOverrideStrategy parentOverrideStrategy,
+            boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides,
+            CustomUpdateLevelRules customRules, CustomUpdateLevelRules cveOverrideCustomRules,
+            UpdateLevelPatternRules patternRules, UpdateLevelPatternRules cveOverridePatternRules) {
+        return plan(report, correlation, projects, trees, versionCatalog, repository, commitSha, updateLevel,
+                cveOverrideUpdateLevel, ambiguousStrategy, parentOverrideStrategy, overrideReview,
+                reviewedOverrides, customRules, cveOverrideCustomRules, patternRules, cveOverridePatternRules,
+                ManagedExternalProjectRules.empty());
+    }
+
+    public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
+            List<PlanningProject> projects, List<ProjectTree> trees, PlanningVersionCatalog versionCatalog,
+            Path repository, String commitSha, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
+            AmbiguousStrategy ambiguousStrategy, ParentPropertyOverrideStrategy parentOverrideStrategy,
+            boolean overrideReview, PlanningOverrideReviewResult reviewedOverrides,
+            CustomUpdateLevelRules customRules, CustomUpdateLevelRules cveOverrideCustomRules,
+            UpdateLevelPatternRules patternRules, UpdateLevelPatternRules cveOverridePatternRules,
+            ManagedExternalProjectRules managedExternalProjects) {
         Map<String, List<VersionCacheDocument.VersionEntry>> versions = versionCatalog.versions();
         List<PlanningProject> projectList = projects == null ? List.of() : List.copyOf(projects);
         UpdateLevel level = updateLevel == null ? UpdateLevel.MINOR : updateLevel;
         CandidateBuildResult initial = candidates.build(report, correlation, projectList, versionCatalog,
-                repository, level, cveOverrideUpdateLevel, ambiguousStrategy, customRules, cveOverrideCustomRules);
+                repository, level, cveOverrideUpdateLevel, ambiguousStrategy, customRules, cveOverrideCustomRules,
+                patternRules, cveOverridePatternRules);
         StrategyResolution initialResolution = resolve(initial.candidates(), projectList, repository, versions,
-                level, parentOverrideStrategy, true, customRules);
+                level, parentOverrideStrategy, true, customRules, patternRules, managedExternalProjects);
         List<PlanIssue> warnings = new ArrayList<>(initial.warnings());
         warnings.addAll(initialResolution.warnings());
         List<PlanIssue> errors = new ArrayList<>(initialResolution.errors());
@@ -100,9 +137,10 @@ public final class PlanningService {
                         updatedProjects -> {
                             CandidateBuildResult updated = candidates.build(report, correlation, updatedProjects,
                                     versionCatalog, repository, level, cveOverrideUpdateLevel, ambiguousStrategy,
-                                    customRules, cveOverrideCustomRules);
+                                    customRules, cveOverrideCustomRules, patternRules, cveOverridePatternRules);
                             StrategyResolution resolved = resolve(updated.candidates(), updatedProjects, repository,
-                                    versions, level, parentOverrideStrategy, false, customRules);
+                                    versions, level, parentOverrideStrategy, false, customRules, patternRules,
+                                    managedExternalProjects);
                             List<PlanIssue> updatedWarnings = new ArrayList<>(updated.warnings());
                             updatedWarnings.addAll(resolved.warnings());
                             List<PlanIssue> updatedErrors = new ArrayList<>(resolved.errors());
@@ -119,7 +157,8 @@ public final class PlanningService {
 
         if (overrideReview) {
             PlanningOverrideReviewResult review = reviewedOverrides == null
-                    ? reviewOverrides(projectList, trees, versions, repository, commitSha, cveOverrideUpdateLevel)
+                    ? reviewOverrides(projectList, trees, versions, repository, commitSha, cveOverrideUpdateLevel,
+                            cveOverridePatternRules)
                     : reviewedOverrides;
             decisions = concat(decisions, review.decisions());
             warnings.addAll(review.warnings());
@@ -147,14 +186,15 @@ public final class PlanningService {
     private StrategyResolution resolve(List<PlanningCandidate> candidateList, List<PlanningProject> projects,
             Path repository, Map<String, List<VersionCacheDocument.VersionEntry>> versions,
             UpdateLevel level, ParentPropertyOverrideStrategy overrideStrategy, boolean allowParentUpgrade,
-            CustomUpdateLevelRules customRules) {
+            CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules,
+            ManagedExternalProjectRules managedExternalProjects) {
         List<StrategyDecision> decisions = new ArrayList<>();
         List<PlanIssue> warnings = new ArrayList<>();
         List<PlanIssue> errors = new ArrayList<>();
         Map<PlanningCandidate, PlanningStrategyContext> contextsByCandidate = new LinkedHashMap<>();
         for (PlanningCandidate candidate : candidateList) {
             PlanningStrategyContext context = contexts.create(candidate, projects, repository, versions, level,
-                    overrideStrategy, allowParentUpgrade, null, customRules);
+                    overrideStrategy, allowParentUpgrade, null, customRules, patternRules, managedExternalProjects);
             contextsByCandidate.put(candidate, context);
         }
         Map<PlanningCandidate, PlanningProject> overrideTargets = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT

@@ -1,0 +1,9 @@
+{
+  "overrideReview": false,
+  "updateLevel": "MINOR",
+  "reportSource": "file",
+  "ambiguousStrategy": "ALL",
+  "projects": ["*"],
+  "parentPropertyOverrideStrategy": "PROJECT",
+  "cveOverrideUpdateLevel": "MINOR"
+}

@@ -37,7 +37,8 @@ public final class PlanDocumentValidator {
             text(item.artifact().groupId(), item.itemId() + ".artifact.groupId");
             text(item.artifact().artifactId(), item.itemId() + ".artifact.artifactId");
             text(item.currentVersion(), item.itemId() + ".currentVersion");
-            text(item.targetVersion(), item.itemId() + ".targetVersion");
+            if (!"UPGRADE_EXT_PARENT".equalsIgnoreCase(item.strategy()))
+                text(item.targetVersion(), item.itemId() + ".targetVersion");
             text(item.strategy(), item.itemId() + ".strategy");
             text(item.pomSha256(), item.itemId() + ".pomSha256");
             text(item.baseCommitSha(), item.itemId() + ".baseCommitSha");

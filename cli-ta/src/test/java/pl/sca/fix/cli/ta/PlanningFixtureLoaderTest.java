@@ -22,7 +22,7 @@ class PlanningFixtureLoaderTest {
         assertEquals(2, PlanningFixtureLoader.discover(temporaryDirectory, "DEP1").size());
         assertEquals("strategies/DEP1/inherited",
                 PlanningFixtureLoader.discover(temporaryDirectory, "strategies/DEP1/inherited")
-                        .getFirst().relativePath());
+                        .get(0).relativePath());
     }
 
     @Test

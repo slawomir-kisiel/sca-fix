@@ -33,10 +33,11 @@ public final class PlanningStrategyResolver {
         if (context.parentUpgrade() != null) {
             PlanningStrategyContext.ParentUpgrade upgrade = context.parentUpgrade();
             if (upgrade.editProject() == null || blank(upgrade.groupId()) || blank(upgrade.artifactId())
-                    || blank(upgrade.currentVersion()) || blank(upgrade.targetVersion()) || blank(upgrade.targetElement()))
+                    || blank(upgrade.currentVersion()) || (!upgrade.managedExternal() && blank(upgrade.targetVersion()))
+                    || blank(upgrade.targetElement()))
                 return warning("INVALID_PARENT_UPGRADE", source,
                         "external source has an incomplete parent recommendation");
-            strategy = PlanningStrategy.UPGRADE_PARENT;
+            strategy = upgrade.managedExternal() ? PlanningStrategy.UPGRADE_EXT_PARENT : PlanningStrategy.UPGRADE_PARENT;
             target = upgrade.editProject();
             artifactGroup = upgrade.groupId();
             artifactName = upgrade.artifactId();
@@ -111,7 +112,8 @@ public final class PlanningStrategyResolver {
         }
         List<StrategyDecision> decisions = new ArrayList<>();
         Map<String, String> detail = details(candidate, source, context);
-        if (strategy == PlanningStrategy.UPGRADE_PARENT && context.parentUpgrade() != null
+        if ((strategy == PlanningStrategy.UPGRADE_PARENT || strategy == PlanningStrategy.UPGRADE_EXT_PARENT)
+                && context.parentUpgrade() != null
                 && context.parentUpgrade().editCurrentExpression() != null) {
             detail.put("editCurrentExpression", context.parentUpgrade().editCurrentExpression());
             if ("BOM".equals(context.parentUpgrade().editKind())) {
@@ -151,7 +153,8 @@ public final class PlanningStrategyResolver {
         List<String> cves = candidate.library().cve().stream().distinct().sorted().toList();
         String propertyName = strategy == PlanningStrategy.CVE_OVERRIDE
                 ? overrideProperty(candidate.library())
-                : strategy == PlanningStrategy.UPGRADE_PARENT && details.get("editPropertyName") != null
+                : (strategy == PlanningStrategy.UPGRADE_PARENT || strategy == PlanningStrategy.UPGRADE_EXT_PARENT)
+                        && details.get("editPropertyName") != null
                         ? details.get("editPropertyName") : source.propertyName();
         List<String> targetElements = targetElementOverride == null
                 ? targetElements(strategy, propertyName) : List.of(targetElementOverride);
@@ -169,6 +172,7 @@ public final class PlanningStrategyResolver {
             case CVE_OVERRIDE -> List.of("/project/dependencyManagement/dependencies/dependency",
                     "/project/properties/" + propertyName);
             case UPGRADE_PARENT -> List.of("/project/parent/version");
+            case UPGRADE_EXT_PARENT -> List.of("/project/parent/version");
             case REMOVE_CVE_OVERRIDE -> List.of("/project/dependencyManagement/dependencies/dependency",
                     "/project/properties/" + propertyName);
         };

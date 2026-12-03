@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
@@ -245,6 +246,41 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void parsesManagedExternalProjectsFromCliAndConfig() throws Exception {
+        CliConfiguration cli = new CliConfigurationParser().parse("scan", "--repository", ".",
+                "--report-source", "file", "--report-input", "report.json",
+                "--managed-external-projects", "org.example:parent,org.example:*");
+        assertEquals(List.of("org.example:parent", "org.example:*"), cli.managedExternalProjects());
+
+        Path config = temp.resolve("managed-external.json");
+        Files.writeString(config, "{\"managedExternalProjects\":[\"com.external:platform-*\"]}");
+        CliConfiguration configured = new CliConfigurationParser().parse("scan", "--repository", ".",
+                "--config", config.toString(), "--report-source", "file", "--report-input", "report.json");
+        assertEquals(List.of("com.external:platform-*"), configured.managedExternalProjects());
+    }
+
+    @Test
+    void parsesUpdateLevelPatternsFromCli() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--update-level-pattern",
+                "org.example:library:.*-line-(\\d+)-.*",
+                "--cve-override-update-level-pattern", "org.example:*:.*-line-(\\d+)-.*");
+
+        assertEquals(java.util.List.of("org.example:library:.*-line-(\\d+)-.*"),
+                result.updateLevelPatterns());
+        assertEquals(java.util.List.of("org.example:*:.*-line-(\\d+)-.*"),
+                result.cveOverrideUpdateLevelPatterns());
+    }
+
+    @Test
+    void rejectsMalformedUpdateLevelPattern() {
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                        "--report-input", "report.json", "--update-level-pattern", "org.example:library:["));
+        assertEquals("INVALID_VALUE", exception.code());
+    }
+
+    @Test
     void parsesCustomUpdateLevelsAsArraysFromConfig() throws Exception {
         Path config = temp.resolve("custom-levels.json");
         Files.writeString(config, "{\"customUpdateLevels\":[\"org.springframework.boot:*:PATCH\"],"
@@ -338,5 +374,47 @@ class CliConfigurationParserTest {
         CliConfiguration result = parser.parse("scan", "--continue", "ws-push", "--workspace-root", root.toString());
 
         assertEquals(null, result.pushBranch());
+    }
+
+    @Test
+    void readsExtendedConfigurationSnapshotFromWorkspace() throws Exception {
+        Path root = temp.resolve("workspaces-complete");
+        Path workspace = root.resolve("complete");
+        Files.createDirectories(workspace);
+        Files.writeString(workspace.resolve("config.json"), """
+                {
+                  "repository": "checkout",
+                  "workspaceRoot": "workspaces",
+                  "pomsRoot": "poms",
+                  "projects": ["com.example:service"],
+                  "reportAvailable": true,
+                  "commit": true,
+                  "reportSource": "file",
+                  "reportInput": "stored-report.json",
+                  "reportOutput": "canonical.json",
+                  "ambiguousStrategy": "SHALLOWEST",
+                  "versionInfoTtl": "R2d,S20m",
+                  "threads": 5,
+                  "resultMode": "UPGRADE",
+                  "nvdApiServerId": "nvd-private",
+                  "ossIndexServerId": "oss-private",
+                  "dependencyCheckVersion": "12.1.9",
+                  "reportFormat": "json",
+                  "pushBranch": "security-fixes"
+                }
+                """);
+
+        CliConfiguration result = parser.parse("scan", "--continue", "complete",
+                "--workspace-root", root.toString());
+
+        assertEquals("SHALLOWEST", result.ambiguousStrategy());
+        assertEquals("R2d,S20m", result.versionInfoTtl());
+        assertEquals(5, result.threads());
+        assertEquals(CliResultMode.UPGRADE, result.resultMode());
+        assertEquals("stored-report.json", result.reportInput());
+        assertEquals("canonical.json", result.reportOutput());
+        assertEquals("security-fixes", result.pushBranch());
+        assertEquals("nvd-private", result.nvdApiServerId());
+        assertEquals("oss-private", result.ossIndexServerId());
     }
 }

@@ -47,6 +47,8 @@ import pl.sca.fix.core.model.ArtifactCoordinate;
 import pl.sca.fix.core.plan.AmbiguousStrategy;
 import pl.sca.fix.core.plan.AutomaticPlanningResult;
 import pl.sca.fix.core.plan.CustomUpdateLevelRules;
+import pl.sca.fix.core.plan.ManagedExternalProjectRules;
+import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.PlanningService;
 import pl.sca.fix.core.plan.PlanningVersionRequirements;
 import pl.sca.fix.core.plan.PlanningVersionCatalog;
@@ -258,7 +260,8 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         PlanningService service = planningService(state);
         PlanningVersionCatalog versionCatalog = loadPlanningVersions(state, service, true);
         reviewedOverrides = service.reviewOverrides(planningProjects, projectTrees, versionCatalog.versions(),
-                repository(), commitSha(), configuration.cveOverrideUpdateLevel());
+                repository(), commitSha(), configuration.cveOverrideUpdateLevel(),
+                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()));
         // Disabled strategies affect execution only. The generated plan must remain complete
         // so it can be reviewed and applied again with a different decision.
         plan = service.reviewOnly(reviewedOverrides, repository(), commitSha(), configuration.updateLevel()).plan();
@@ -287,7 +290,10 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
                 configuration.cveOverrideUpdateLevel(), AmbiguousStrategy.parse(configuration.ambiguousStrategy()),
                 configuration.parentPropertyOverrideStrategy(), configuration.overrideReview(), review,
                 CustomUpdateLevelRules.parse(configuration.customUpdateLevels()),
-                CustomUpdateLevelRules.parse(configuration.cveOverrideCustomUpdateLevels()));
+                CustomUpdateLevelRules.parse(configuration.cveOverrideCustomUpdateLevels()),
+                UpdateLevelPatternRules.parse(configuration.updateLevelPatterns()),
+                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()),
+                ManagedExternalProjectRules.parse(configuration.managedExternalProjects()));
         plan = result.plan();
         Path output = path(state, "plan.json");
         files.writeAtomically(output, planCodec.write(plan));
@@ -338,7 +344,8 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
             }
         }
         reviewedOverrides = service.reviewOverrides(planningProjects, projectTrees, versions,
-                repository(), commitSha(), configuration.cveOverrideUpdateLevel());
+                repository(), commitSha(), configuration.cveOverrideUpdateLevel(),
+                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()));
         writeJson(file, reviewedOverrides);
         return reviewedOverrides;
     }
@@ -346,11 +353,9 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private PlanningVersionCatalog loadPlanningVersions(WorkspaceState state,
             PlanningService service, boolean includeOverrideReview) {
         Set<String> keys = new java.util.TreeSet<>();
-        Map<String, EffectivePom> effectivePomsByDependency = new LinkedHashMap<>();
+        PlanningVersionContextIndex contextIndex = PlanningVersionContextIndex.build(planningProjects);
         for (PlanningProject project : planningProjects) {
             EffectivePom pom = project.effectivePom();
-            pom.dependencies().forEach(dependency -> effectivePomsByDependency.putIfAbsent(dependency.key(), pom));
-            pom.dependencyManagement().forEach(dependency -> effectivePomsByDependency.putIfAbsent(dependency.key(), pom));
             EffectivePom.Dependency parent = pom.parent();
             if (parent != null && isExternalParent(pom, parent)) keys.add(parent.groupId() + ":" + parent.artifactId());
             pom.dependencyManagement().stream().filter(item -> item.version() != null
@@ -386,8 +391,11 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
             long startedAt = System.nanoTime();
             LOG.info("Planning version cache ({}/{}) loading metadata coordinate={}", index, total, key);
             String[] coordinates = key.split(":", 2);
-            EffectivePom effectivePom = effectivePomsByDependency.get(key);
-            var result = effectivePom == null
+            EffectivePom effectivePom = contextIndex.dependencyContext(key);
+            List<MavenRepositorySpec> parentRepositories = contextIndex.repositoriesForExternalParent(key, repositories);
+            var result = parentRepositories != null
+                    ? cache.findVersions(coordinates[0], coordinates[1], parentRepositories, ttl, Duration.ofSeconds(30))
+                    : effectivePom == null
                     ? cache.findVersions(coordinates[0], coordinates[1], repositories, ttl, Duration.ofSeconds(30))
                     : cache.findVersions(coordinates[0], coordinates[1], effectivePom, repositories, ttl, Duration.ofSeconds(30));
             versions.put(key, result.versions());

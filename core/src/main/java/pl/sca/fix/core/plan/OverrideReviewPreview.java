@@ -39,7 +39,8 @@ public final class OverrideReviewPreview {
         PlanningService planner = new PlanningService(new NioFileSystemAdapter(), maven,
                 Path.of(options.getOrDefault("probe-output", "target/scafix/override-review")));
         PlanningOverrideReviewResult review = planner.reviewOverrides(projects, List.of(), Map.of(), repository,
-                options.get("commit-sha"), UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
+                options.get("commit-sha"), UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")),
+                UpdateLevelPatternRules.parse(patterns(options.get("cve-override-update-level-pattern"))));
         AutomaticPlanningResult result = planner.reviewOnly(review, repository, options.get("commit-sha"),
                 UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();
@@ -78,5 +79,10 @@ public final class OverrideReviewPreview {
     private static boolean hasFlag(String[] args, String flag) {
         for (String arg : args) if (("--" + flag).equals(arg)) return true;
         return false;
+    }
+
+    private static List<String> patterns(String value) {
+        return value == null || value.isBlank() ? List.of()
+                : java.util.Arrays.stream(value.split(",", -1)).toList();
     }
 }

@@ -4,6 +4,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 import pl.sca.fix.core.plan.CustomUpdateLevelRules;
+import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.report.UpdateLevel;
 
@@ -47,7 +48,10 @@ public record CliConfiguration(
         CliResultMode resultMode,
         boolean upgradeAll,
         List<String> customUpdateLevels,
-        List<String> cveOverrideCustomUpdateLevels) {
+        List<String> cveOverrideCustomUpdateLevels,
+        List<String> updateLevelPatterns,
+        List<String> cveOverrideUpdateLevelPatterns,
+        List<String> managedExternalProjects) {
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
                             List<String> projects, String reportSource, String reportInput, String reportOutput,
                             String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
@@ -64,7 +68,7 @@ public record CliConfiguration(
                 overrideReview, configFile, workspaceRoot, pomsRoot, verbose, proxyHost, proxyPort, proxyUsername,
                 proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel, nvdApiKey,
                 nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
-                parentPropertyOverrideStrategy, threads, resultMode, upgradeAll, List.of(), List.of());
+                parentPropertyOverrideStrategy, threads, resultMode, upgradeAll, List.of(), List.of(), List.of(), List.of(), List.of());
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -131,6 +135,9 @@ public record CliConfiguration(
         cveOverrideUpdateLevel = cveOverrideUpdateLevel == null ? UpdateLevel.PATCH : cveOverrideUpdateLevel;
         customUpdateLevels = CustomUpdateLevelRules.parse(customUpdateLevels).descriptors();
         cveOverrideCustomUpdateLevels = CustomUpdateLevelRules.parse(cveOverrideCustomUpdateLevels).descriptors();
+        updateLevelPatterns = UpdateLevelPatternRules.parse(updateLevelPatterns).descriptors();
+        cveOverrideUpdateLevelPatterns = UpdateLevelPatternRules.parse(cveOverrideUpdateLevelPatterns).descriptors();
+        managedExternalProjects = pl.sca.fix.core.plan.ManagedExternalProjectRules.parse(managedExternalProjects).descriptors();
         nvdApiServerId = nvdApiServerId == null || nvdApiServerId.isBlank() ? "nvd" : nvdApiServerId.trim();
         ossIndexServerId = ossIndexServerId == null || ossIndexServerId.isBlank() ? "ossindex" : ossIndexServerId.trim();
         dependencyCheckVersion = dependencyCheckVersion == null || dependencyCheckVersion.isBlank() ? "12.1.9" : dependencyCheckVersion.trim();

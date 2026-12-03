@@ -55,14 +55,14 @@ class PlanningServiceTest {
         assertEquals(1, first.plan().schemaVersion());
         assertEquals(List.of("alpha", "zeta"), first.plan().items().stream()
                 .map(item -> item.artifact().artifactId()).toList());
-        assertEquals("DIRECT_DEPENDENCY", first.plan().items().getFirst().strategy());
-        assertEquals("1.2", first.plan().items().getFirst().targetVersion());
+        assertEquals("DIRECT_DEPENDENCY", first.plan().items().get(0).strategy());
+        assertEquals("1.2", first.plan().items().get(0).targetVersion());
         assertEquals(first.plan().planId(), second.plan().planId());
         assertEquals(first.plan().items().stream().map(PlanItem::itemId).toList(),
                 second.plan().items().stream().map(PlanItem::itemId).toList());
         PlanDocument roundTrip = new PlanDocumentJsonCodec().read(new PlanDocumentJsonCodec().write(first.plan()));
         assertEquals(first.plan().items(), roundTrip.items());
-        assertEquals("CVE-2026-0001", roundTrip.items().getFirst().finding().identifier());
+        assertEquals("CVE-2026-0001", roundTrip.items().get(0).finding().identifier());
     }
 
     @Test
@@ -79,7 +79,7 @@ class PlanningServiceTest {
                 CustomUpdateLevelRules.parse(List.of("org.example:library:MAJOR")),
                 CustomUpdateLevelRules.empty());
 
-        assertEquals("2.0", result.plan().items().getFirst().targetVersion());
+        assertEquals("2.0", result.plan().items().get(0).targetVersion());
     }
 
     @Test
@@ -99,10 +99,10 @@ class PlanningServiceTest {
                 List.of(new PlanIssue("REVIEW_FAILED", "failure detail")));
         AutomaticPlanningResult reviewed = planner.reviewOnly(review, repository, COMMIT, UpdateLevel.MINOR);
 
-        assertEquals("AMBIGUOUS_OCCURRENCE", planned.plan().warnings().getFirst().reason());
-        assertTrue(planned.plan().warnings().getFirst().message().contains("occurrences=2"));
-        assertEquals("REVIEW_WARNING", reviewed.plan().warnings().getFirst().reason());
-        assertEquals("REVIEW_FAILED", reviewed.plan().errors().getFirst().reason());
+        assertEquals("AMBIGUOUS_OCCURRENCE", planned.plan().warnings().get(0).reason());
+        assertTrue(planned.plan().warnings().get(0).message().contains("occurrences=2"));
+        assertEquals("REVIEW_WARNING", reviewed.plan().warnings().get(0).reason());
+        assertEquals("REVIEW_FAILED", reviewed.plan().errors().get(0).reason());
     }
 
     @Test
@@ -143,7 +143,7 @@ class PlanningServiceTest {
                 repository, COMMIT, UpdateLevel.MINOR, 1, 1, 1, 0).plan();
 
         assertTrue(plan.items().isEmpty());
-        assertEquals("PLAN_CHANGE_CONFLICT", plan.errors().getFirst().reason());
+        assertEquals("PLAN_CHANGE_CONFLICT", plan.errors().get(0).reason());
     }
 
     private PlanningService planner() {

@@ -61,7 +61,13 @@ public final class PlanningOverrideReviewer {
 
     public PlanningOverrideReviewResult review(List<PlanningProject> projects, Path repository, String commitSha,
                                                UpdateLevel updateLevel) {
-        return review(projects, List.of(), Map.of(), repository, commitSha, updateLevel);
+        return review(projects, List.of(), Map.of(), repository, commitSha, updateLevel,
+                UpdateLevelPatternRules.empty());
+    }
+
+    public PlanningOverrideReviewResult review(List<PlanningProject> projects, Path repository, String commitSha,
+                                               UpdateLevel updateLevel, UpdateLevelPatternRules patternRules) {
+        return review(projects, List.of(), Map.of(), repository, commitSha, updateLevel, patternRules);
     }
 
     /**
@@ -73,6 +79,14 @@ public final class PlanningOverrideReviewer {
     public PlanningOverrideReviewResult review(List<PlanningProject> projects, List<ProjectTree> trees,
             Map<String, List<VersionCacheDocument.VersionEntry>> versions,
             Path repository, String commitSha, UpdateLevel updateLevel) {
+        return review(projects, trees, versions, repository, commitSha, updateLevel,
+                UpdateLevelPatternRules.empty());
+    }
+
+    public PlanningOverrideReviewResult review(List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            Path repository, String commitSha, UpdateLevel updateLevel,
+            UpdateLevelPatternRules patternRules) {
         LOG.info("Starting OverrideReview repository={} projects={}", repository,
                 projects == null ? 0 : projects.size());
         List<OverrideReviewEntry> entries = new ArrayList<>();
@@ -97,7 +111,8 @@ public final class PlanningOverrideReviewer {
             }
             for (OverrideDeclaration declaration : declarations(project.pomPath())) {
                 OverrideReviewEntry entry;
-                List<DirectUpdate> updates = directUpdates(project, trees, versions, declaration, updateLevel);
+                List<DirectUpdate> updates = directUpdates(project, trees, versions, declaration, updateLevel,
+                        patternRules);
                 updates = commonPropertyUpdates(updates, warnings, project, declaration);
                 try {
                     ProbeResult probe = reviewOne(project, declaration, updates, commitSha);
@@ -192,6 +207,7 @@ public final class PlanningOverrideReviewer {
                     "/project/dependencyManagement/dependencies/dependency",
                     "/project/properties/" + propertyName);
             case UPGRADE_PARENT -> List.of("/project/parent/version");
+            case UPGRADE_EXT_PARENT -> List.of("/project/parent/version");
         };
         List<String> libraries = item.details().containsKey("affectedDependencies")
                 ? java.util.Arrays.stream(item.details().get("affectedDependencies").split(","))
@@ -212,6 +228,7 @@ public final class PlanningOverrideReviewer {
             case DEPENDENCY_MANAGEMENT, CVE_OVERRIDE, REMOVE_CVE_OVERRIDE ->
                     VersionSource.SourceSection.DEPENDENCY_MANAGEMENT;
             case UPGRADE_PARENT -> VersionSource.SourceSection.UNKNOWN;
+            case UPGRADE_EXT_PARENT -> VersionSource.SourceSection.UNKNOWN;
             case PROPERTY, PARENT_PROPERTY_OVERRIDE, REMOVE_PROPERTY ->
                     pom.dependencies().stream().anyMatch(item -> item.key().equals(artifact.groupId() + ":"
                             + artifact.artifactId())) ? VersionSource.SourceSection.DEPENDENCIES
@@ -276,7 +293,8 @@ public final class PlanningOverrideReviewer {
 
     private List<DirectUpdate> directUpdates(PlanningProject project, List<ProjectTree> trees,
                                              Map<String, List<VersionCacheDocument.VersionEntry>> versions,
-                                             OverrideDeclaration declaration, UpdateLevel updateLevel) {
+                                             OverrideDeclaration declaration, UpdateLevel updateLevel,
+                                             UpdateLevelPatternRules patternRules) {
         ProjectTree tree = (trees == null ? List.<ProjectTree>of() : trees).stream()
                 .filter(item -> item.projectId().equals(project.projectId())).findFirst().orElse(null);
         if (tree == null) return List.of();
@@ -291,7 +309,8 @@ public final class PlanningOverrideReviewer {
             Source source = source(project.pomPath(), dependency.groupId(), dependency.artifactId());
             if (source == null || source.propertyName() == null && source.literalVersion() == null) continue;
             VersionRecommendation recommendation = recommendations.recommend(dependency.groupId(), dependency.artifactId(),
-                    dependency.version(), versions == null ? List.of() : versions.getOrDefault(key, List.of()), updateLevel);
+                    dependency.version(), versions == null ? List.of() : versions.getOrDefault(key, List.of()), updateLevel,
+                    patternRules);
             if (recommendation.recommendedVersion() == null) continue;
             result.add(new DirectUpdate(dependency.groupId(), dependency.artifactId(), dependency.version(),
                     recommendation.recommendedVersion(), source.strategy(), source.propertyName(),
@@ -311,15 +330,15 @@ public final class PlanningOverrideReviewer {
         List<DirectUpdate> result = new ArrayList<>();
         for (Map.Entry<String, List<DirectUpdate>> entry : groups.entrySet()) {
             List<DirectUpdate> group = entry.getValue();
-            if (group.size() == 1 || group.getFirst().propertyName() == null) {
+            if (group.size() == 1 || group.get(0).propertyName() == null) {
                 result.addAll(group);
                 continue;
             }
-            Set<String> common = new LinkedHashSet<>(group.getFirst().eligibleVersions());
+            Set<String> common = new LinkedHashSet<>(group.get(0).eligibleVersions());
             group.stream().skip(1).forEach(update -> common.retainAll(update.eligibleVersions()));
             if (common.isEmpty()) {
                 warnings.add(new PlanIssue("OVERRIDE_SHARED_PROPERTY_NO_COMMON_VERSION",
-                        "projectId=" + project.projectId() + " property=" + group.getFirst().propertyName()
+                        "projectId=" + project.projectId() + " property=" + group.get(0).propertyName()
                                 + " override=" + declaration.groupId() + ":" + declaration.artifactId()
                                 + " directDependencies=" + group.stream().map(DirectUpdate::key).sorted().toList()));
                 continue;

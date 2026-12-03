@@ -1,0 +1,8 @@
+{
+  "reportSource": "file",
+  "updateLevel": "PATCH",
+  "projects": ["*"] ,
+  "updateLevelPatterns": [
+    "scafixfixture.vulnerable:vulnerable-library:.*-springboot-(\\d+)\\..*"
+  ]
+}

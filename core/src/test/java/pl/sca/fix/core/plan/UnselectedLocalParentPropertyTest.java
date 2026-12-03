@@ -67,8 +67,8 @@ class UnselectedLocalParentPropertyTest {
 
         assertEquals(PlanningStrategyContext.VersionSourceOwnership.UNSELECTED_LOCAL_PARENT,
                 context.propertyOwnership());
-        assertEquals(PlanningStrategy.PARENT_PROPERTY_OVERRIDE, result.decisions().getFirst().strategy());
-        assertEquals(child.pomPath(), result.decisions().getFirst().targetProject().pomPath());
+        assertEquals(PlanningStrategy.PARENT_PROPERTY_OVERRIDE, result.decisions().get(0).strategy());
+        assertEquals(child.pomPath(), result.decisions().get(0).targetProject().pomPath());
         assertTrue(result.warnings().isEmpty());
     }
 }

@@ -116,19 +116,19 @@ class PlanningStrategyResolverTest {
             StrategyResolution result = resolver.resolve(candidate(matrixCase.code(), matrixCase.section(), matrixCase.sourceProject()),
                     context(matrixCase));
             assertEquals(matrixCase.expectedCount(), result.decisions().size(), matrixCase.code());
-            assertEquals(matrixCase.expectedStrategy(), result.decisions().getFirst().strategy().name(), matrixCase.code());
+            assertEquals(matrixCase.expectedStrategy(), result.decisions().get(0).strategy().name(), matrixCase.code());
             assertEquals(matrixCase.expectedPath(), repository.relativize(
-                    result.decisions().getFirst().targetProject().pomPath()).toString().replace('\\', '/'), matrixCase.code());
-            assertEquals("1.0", result.decisions().getFirst().currentVersion(), matrixCase.code());
-            assertEquals("1.1", result.decisions().getFirst().targetVersion(), matrixCase.code());
-            assertEquals(matrixCase.section().name(), result.decisions().getFirst().details().get("sourceSection"),
+                    result.decisions().get(0).targetProject().pomPath()).toString().replace('\\', '/'), matrixCase.code());
+            assertEquals("1.0", result.decisions().get(0).currentVersion(), matrixCase.code());
+            assertEquals("1.1", result.decisions().get(0).targetVersion(), matrixCase.code());
+            assertEquals(matrixCase.section().name(), result.decisions().get(0).details().get("sourceSection"),
                     matrixCase.code());
             if (!matrixCase.expectedStrategy().equals("UPGRADE_PARENT"))
-                assertEquals(new PlanArtifact("org.example", "lib"), result.decisions().getFirst().artifact(), matrixCase.code());
+                assertEquals(new PlanArtifact("org.example", "lib"), result.decisions().get(0).artifact(), matrixCase.code());
             assertEquals(List.of("org.example:lib:1.0", "org.example:peer:2.0"),
-                    List.of(result.decisions().getFirst().details().get("affectedLibraries").split(",")), matrixCase.code());
+                    List.of(result.decisions().get(0).details().get("affectedLibraries").split(",")), matrixCase.code());
             assertEquals("CVE-2026-0001,CVE-2026-0002",
-                    result.decisions().getFirst().details().get("affectedCves"), matrixCase.code());
+                    result.decisions().get(0).details().get("affectedCves"), matrixCase.code());
             assertEquals(matrixCase.warning(), result.warnings().stream()
                     .anyMatch(issue -> issue.reason().equals("PROPERTY_ID_CONFLICT")), matrixCase.code());
             assertTrue(result.errors().isEmpty(), matrixCase.code());
@@ -158,7 +158,7 @@ class PlanningStrategyResolverTest {
                 deepestContext.shadowedPropertyValue(), ParentPropertyOverrideStrategy.PROJECT, null);
 
         StrategyDecision item = resolver.resolve(candidate(matrixCase.code(), matrixCase.section(), app), projectContext)
-                .decisions().getFirst();
+                .decisions().get(0);
 
         assertEquals(app.pomPath(), item.targetProject().pomPath());
     }
@@ -179,7 +179,7 @@ class PlanningStrategyResolverTest {
                         "org.springframework.boot:spring-boot-starter-parent:3.3.0"));
 
         StrategyDecision item = resolver.resolve(candidate(matrixCase.code(), matrixCase.section(), null), context)
-                .decisions().getFirst();
+                .decisions().get(0);
 
         assertEquals(PlanningStrategy.UPGRADE_PARENT, item.strategy());
         assertEquals(new PlanArtifact("org.springframework.boot", "spring-boot-starter-parent"), item.artifact());
@@ -204,7 +204,7 @@ class PlanningStrategyResolverTest {
         StrategyResolution result = resolver.resolve(candidate, context(matrixCase));
 
         assertTrue(result.decisions().isEmpty());
-        assertEquals("VERSION_SOURCE_UNRESOLVED", result.warnings().getFirst().reason());
+        assertEquals("VERSION_SOURCE_UNRESOLVED", result.warnings().get(0).reason());
     }
 
     private MatrixCase row(String code, VersionSource.SourceSection section, PlanningProject sourceProject,

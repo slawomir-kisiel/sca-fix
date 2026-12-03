@@ -51,6 +51,8 @@ public final class PomEditor {
                                     request.groupId(), request.artifactId(), request.currentVersion(), request.targetVersion(),
                                     null, "import", "pom", null, null, request.details(), request.expectedSha256()), true)
                     : replaceParentVersion(original, request);
+            case "UPGRADE_EXT_PARENT" -> throw failure("EXTERNAL_PARENT_MANUAL",
+                    "UPGRADE_EXT_PARENT requires a change in the external repository");
             case "PARENT_PROPERTY_OVERRIDE" -> upsertParentProperty(original, request, indent);
             default -> throw failure("UNSUPPORTED_STRATEGY", "Unsupported POM strategy: " + request.strategy());
         };

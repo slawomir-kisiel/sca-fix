@@ -49,10 +49,10 @@ class MavenAnalysisServiceTest {
         List<MavenAnalysisJob> jobs = service.start(workspaceId, List.of("com.example:service"));
 
         assertEquals(1, jobs.size());
-        for (int attempt = 0; attempt < 20 && "QUEUED".equals(service.get(jobs.getFirst().jobId()).status()); attempt++) {
+        for (int attempt = 0; attempt < 20 && "QUEUED".equals(service.get(jobs.get(0).jobId()).status()); attempt++) {
             Thread.sleep(10);
         }
-        assertEquals("COMPLETED", service.get(jobs.getFirst().jobId()).status());
-        assertEquals("com.example:service:1.0.0", jobs.getFirst().projectCoordinate());
+        assertEquals("COMPLETED", service.get(jobs.get(0).jobId()).status());
+        assertEquals("com.example:service:1.0.0", jobs.get(0).projectCoordinate());
     }
 }

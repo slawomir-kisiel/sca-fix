@@ -40,6 +40,9 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
     @Parameter(property = "scaFix.cveOverrideUpdateLevel", defaultValue = "PATCH") protected String cveOverrideUpdateLevel;
     @Parameter(property = "scaFix.customUpdateLevels") protected String customUpdateLevels;
     @Parameter(property = "scaFix.cveOverrideCustomUpdateLevels") protected String cveOverrideCustomUpdateLevels;
+    @Parameter(property = "scaFix.updateLevelPatterns") protected String updateLevelPatterns;
+    @Parameter(property = "scaFix.cveOverrideUpdateLevelPatterns") protected String cveOverrideUpdateLevelPatterns;
+    @Parameter(property = "scaFix.managedExternalProjects") protected String managedExternalProjects;
     @Parameter(property = "scaFix.ambiguousStrategy", defaultValue = "COMMON_SOURCE") protected String ambiguousStrategy;
     @Parameter(property = "scaFix.versionInfoTtl", defaultValue = "R1d,S10m") protected String versionInfoTtl;
     @Parameter(property = "scaFix.ignoreLocalChanges", defaultValue = "false") protected boolean ignoreLocalChanges;
@@ -167,6 +170,9 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         add(args, "--cve-override-update-level", cveOverrideUpdateLevel);
         add(args, "--custom-update-level", customUpdateLevels);
         add(args, "--cve-override-custom-update-level", cveOverrideCustomUpdateLevels);
+        add(args, "--update-level-pattern", updateLevelPatterns);
+        add(args, "--cve-override-update-level-pattern", cveOverrideUpdateLevelPatterns);
+        add(args, "--managed-external-projects", managedExternalProjects);
         add(args, "--ambiguous-strategy", ambiguousStrategy);
         add(args, "--version-info-ttl", versionInfoTtl);
         add(args, "--disable-strategy", disableStrategy);

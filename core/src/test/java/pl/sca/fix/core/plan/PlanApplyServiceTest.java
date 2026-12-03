@@ -92,6 +92,24 @@ class PlanApplyServiceTest {
     }
 
     @Test
+    void skipsExternalParentItemWithoutModifyingLocalPom() throws Exception {
+        Path pom = write("module/pom.xml", pom("module", "1.0"));
+        String before = Files.readString(pom);
+        PlanItem item = new PlanItem("external-parent",
+                new PlanProject("g", "module", "1.0", "module/pom.xml"),
+                new PlanArtifact("org.external", "platform-parent"), "1.0", null,
+                "UPGRADE_EXT_PARENT", null, new NioFileSystemAdapter().sha256(pom), "commit", "PLANNED",
+                List.of(), List.of(), Map.of());
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("SKIPPED", result.plan().items().get(0).status());
+        assertEquals(1, result.summary().skipped());
+        assertEquals(0, result.summary().failed());
+        assertEquals(before, Files.readString(pom));
+    }
+
+    @Test
     void appliesParentPropertyOverrideAndRemovesItAtomically() throws Exception {
         Path pom = write("module/pom.xml", """
                 <project>

@@ -48,23 +48,37 @@ public record PlanningStrategyContext(
     public record ParentUpgrade(PlanningProject editProject, String groupId, String artifactId,
                                 String currentVersion, String targetVersion, String sourceCoordinates,
                                 String targetElement, String editCurrentExpression,
-                                String editKind, String propertyName) {
+                                String editKind, String propertyName, boolean managedExternal) {
         public ParentUpgrade(PlanningProject editProject, String groupId, String artifactId,
                              String currentVersion, String targetVersion, String sourceCoordinates) {
             this(editProject, groupId, artifactId, currentVersion, targetVersion, sourceCoordinates,
-                    "/project/parent/version", currentVersion, "PARENT", null);
+                    "/project/parent/version", currentVersion, "PARENT", null, false);
         }
         public ParentUpgrade(PlanningProject editProject, String groupId, String artifactId,
                              String currentVersion, String targetVersion, String sourceCoordinates,
                              String targetElement) {
             this(editProject, groupId, artifactId, currentVersion, targetVersion, sourceCoordinates,
-                    targetElement, currentVersion, "PARENT", null);
+                    targetElement, currentVersion, "PARENT", null, false);
         }
         public ParentUpgrade(PlanningProject editProject, String groupId, String artifactId,
                              String currentVersion, String targetVersion, String sourceCoordinates,
                              String targetElement, String editCurrentExpression) {
             this(editProject, groupId, artifactId, currentVersion, targetVersion, sourceCoordinates,
-                    targetElement, editCurrentExpression, "PARENT", null);
+                    targetElement, editCurrentExpression, "PARENT", null, false);
+        }
+        public ParentUpgrade(PlanningProject editProject, String groupId, String artifactId,
+                             String currentVersion, String targetVersion, String sourceCoordinates,
+                             String targetElement, String editCurrentExpression, String editKind,
+                             String propertyName) {
+            this(editProject, groupId, artifactId, currentVersion, targetVersion, sourceCoordinates,
+                    targetElement, editCurrentExpression, editKind, propertyName, false);
+        }
+
+        public static ParentUpgrade managedExternal(PlanningProject editProject, String groupId,
+                String artifactId, String currentVersion, String sourceCoordinates) {
+            return new ParentUpgrade(editProject, groupId, artifactId, currentVersion, null,
+                    sourceCoordinates, "/project/parent/version", currentVersion,
+                    "EXTERNAL_PARENT", null, true);
         }
     }
 }

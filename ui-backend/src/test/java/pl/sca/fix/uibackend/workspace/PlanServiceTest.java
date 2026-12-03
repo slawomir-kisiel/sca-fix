@@ -33,7 +33,7 @@ class PlanServiceTest {
         PlanDocument plan = new PlanDocument(1, "plan-1", Instant.now(), new PlanRepository(temp.toString(), "commit"), UpdateLevel.MINOR, List.of(item), List.of(), List.of(), "PLANNED");
         Files.write(reports.resolve("plan.json"), new PlanDocumentJsonCodec().write(plan));
         PlanDocument result = new PlanService(workspaces).updateItem(id, "plan-1", "item-1", new PlanService.PlanItemRequest("DIRECT_DEPENDENCY", "3", "SKIPPED"));
-        assertEquals("3", result.items().getFirst().targetVersion()); assertEquals("SKIPPED", result.items().getFirst().status());
+        assertEquals("3", result.items().get(0).targetVersion()); assertEquals("SKIPPED", result.items().get(0).status());
     }
 
     @Test void previewsPlanWithoutChangingPom(@TempDir Path temp) throws Exception {
@@ -44,8 +44,8 @@ class PlanServiceTest {
         PlanDocument plan = new PlanDocument(1, "plan-1", Instant.now(), new PlanRepository(temp.toString(), "commit"), UpdateLevel.MINOR, List.of(item), List.of(), List.of(), "PLANNED");
         Files.write(reports.resolve("plan.json"), new PlanDocumentJsonCodec().write(plan));
         PlanDiffService.PlanDiff result = new PlanDiffService(workspaces).get(id, "plan-1");
-        assertTrue(result.items().getFirst().changed());
-        assertTrue(result.items().getFirst().diff().contains("-      <groupId>g</groupId><artifactId>lib</artifactId><version>1.0</version>"));
+        assertTrue(result.items().get(0).changed());
+        assertTrue(result.items().get(0).diff().contains("-      <groupId>g</groupId><artifactId>lib</artifactId><version>1.0</version>"));
         assertTrue(Files.readString(temp.resolve("pom.xml")).contains("<version>1.0</version>"));
     }
 }

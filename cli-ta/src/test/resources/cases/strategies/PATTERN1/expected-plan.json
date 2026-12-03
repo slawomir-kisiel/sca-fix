@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 1,
+  "repository": {},
+  "updateLevel": "PATCH",
+  "items": [
+    {
+      "project": {
+        "groupId": "fixtures.scafix",
+        "artifactId": "pattern-app",
+        "version": "1.0.0",
+        "pomPath": "pom.xml"
+      },
+      "artifact": {
+        "groupId": "scafixfixture.vulnerable",
+        "artifactId": "vulnerable-library"
+      },
+      "currentVersion": "1.2.0-springboot-4.1.2",
+      "targetVersion": "1.3.0-springboot-4.2.0",
+      "strategy": "DIRECT_DEPENDENCY",
+      "finding": {
+        "identifier": "CVE-2026-1001",
+        "source": "CANONICAL_REPORT",
+        "occurrencePathId": "fixtures.scafix:pattern-app:1.0.0/0"
+      },
+      "status": "PLANNED",
+      "warnings": [],
+      "errors": [],
+      "details": {
+        "sourceSection": "DEPENDENCIES",
+        "sourceCoordinates": "fixtures.scafix:pattern-app",
+        "sourcePomPath": "pom.xml",
+        "versionExpression": "1.2.0-springboot-4.1.2",
+        "affectedLibraries": "scafixfixture.vulnerable:vulnerable-library:1.2.0-springboot-4.1.2",
+        "affectedCves": "CVE-2026-1001",
+        "occurrencePaths": "fixtures.scafix:pattern-app:1.0.0/0",
+        "sourceOwnership": "ANALYZED_PROJECT",
+        "propertyOwnership": "UNKNOWN",
+        "targetElements": "/project/dependencies/dependency/version"
+      },
+      "errorMessage": null
+    }
+  ],
+  "warnings": [],
+  "errors": [],
+  "status": null
+}

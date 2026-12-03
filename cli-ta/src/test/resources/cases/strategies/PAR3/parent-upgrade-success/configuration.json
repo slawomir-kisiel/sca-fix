@@ -6,6 +6,9 @@
     "projects":  [
                      "*"
                  ],
+    "managedExternalProjects": [
+                                  "scafixfixture.external:parent-parent-upgrade-success"
+                              ],
     "parentPropertyOverrideStrategy":  "PROJECT",
     "cveOverrideUpdateLevel":  "MINOR"
 }

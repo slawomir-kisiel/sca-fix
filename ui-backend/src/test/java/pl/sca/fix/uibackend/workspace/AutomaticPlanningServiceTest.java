@@ -116,8 +116,8 @@ class AutomaticPlanningServiceTest {
         assertNotNull(completed.outputPath());
         var plan = new pl.sca.fix.core.plan.PlanDocumentJsonCodec().read(Files.readAllBytes(Path.of(completed.outputPath())));
         assertEquals(1, plan.schemaVersion());
-        assertEquals("DIRECT_DEPENDENCY", plan.items().getFirst().strategy());
-        assertEquals("1.1.0", plan.items().getFirst().targetVersion());
+        assertEquals("DIRECT_DEPENDENCY", plan.items().get(0).strategy());
+        assertEquals("1.1.0", plan.items().get(0).targetVersion());
     }
 
     private void cacheVersions(String groupId, String artifactId, List<String> versions) throws Exception {

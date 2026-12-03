@@ -87,7 +87,7 @@ public final class UpgradeAllPlanner {
         for (String key : bomProperties) {
             List<Declaration> unsafe = propertyGroups.remove(key);
             if (unsafe != null) warnings.add(new PlanIssue("BOM_PROPERTY_UPGRADE_SIMULATION_REQUIRED",
-                    "property=" + unsafe.getFirst().property() + " pom=" + root.relativize(unsafe.getFirst().pom())
+                    "property=" + unsafe.get(0).property() + " pom=" + root.relativize(unsafe.get(0).pom())
                             + " also controls an imported BOM; shared update omitted until effective-POM simulation is available"));
         }
         for (PlanningProject project : projects) {
@@ -125,11 +125,11 @@ public final class UpgradeAllPlanner {
             List<Declaration> unavailable = group.stream().filter(item ->
                     versions.getOrDefault(item.dependency().key(), List.of()).isEmpty()).toList();
             if (!unavailable.isEmpty()) {
-                warnings.add(new PlanIssue("VERSION_METADATA_UNAVAILABLE", "property=" + group.getFirst().property()
+                warnings.add(new PlanIssue("VERSION_METADATA_UNAVAILABLE", "property=" + group.get(0).property()
                         + " libraries=" + unavailable.stream().map(item -> item.dependency().key()).distinct().toList()));
                 continue;
             }
-            String current = group.getFirst().version();
+            String current = group.get(0).version();
             boolean sameCurrent = group.stream().allMatch(item -> item.version().equals(current));
             List<String> common = null;
             Map<String, VersionRecommendation> perLibrary = new LinkedHashMap<>();
@@ -143,12 +143,12 @@ public final class UpgradeAllPlanner {
             }
             if (!sameCurrent || common == null || common.isEmpty()) {
                 warnings.add(new PlanIssue("UPGRADE_PROPERTY_CONFLICT", "property="
-                        + group.getFirst().property() + " pom=" + root.relativize(group.getFirst().pom())
+                        + group.get(0).property() + " pom=" + root.relativize(group.get(0).pom())
                         + " libraries=" + group.stream().map(item -> item.dependency().key()).distinct().toList()));
                 continue;
             }
             common.sort(new pl.sca.fix.core.maven.MavenVersionComparator().reversed());
-            String target = common.getFirst();
+            String target = common.get(0);
             for (VersionRecommendation recommendation : perLibrary.values()) {
                 if (recommendation.recommendedVersion() != null
                         && pl.sca.fix.core.maven.MavenVersionComparator.compareVersions(
@@ -156,10 +156,10 @@ public final class UpgradeAllPlanner {
                     warnings.add(new PlanIssue("UPGRADE_SHARED_PROPERTY_LIMITED", "library="
                             + recommendation.groupId() + ":" + recommendation.artifactId()
                             + " individualRecommendation=" + recommendation.recommendedVersion()
-                            + " sharedVersion=" + target + " property=" + group.getFirst().property()));
+                            + " sharedVersion=" + target + " property=" + group.get(0).property()));
                 }
             }
-            Declaration representative = group.getFirst();
+            Declaration representative = group.get(0);
             addItem(items, representative, projectsByPath.get(representative.pom()), target, "PROPERTY",
                     group.stream().map(item -> item.dependency().key()).distinct().sorted()
                             .collect(java.util.stream.Collectors.joining(",")), root, commitSha);

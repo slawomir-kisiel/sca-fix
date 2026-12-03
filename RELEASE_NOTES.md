@@ -1,5 +1,54 @@
 # Informacje o wydaniach
 
+## 0.4.0 — 2026-12-03
+
+### Dodane funkcjonalności
+
+- Dodano reguły wzorców zgodności wersji przez `--update-level-pattern` oraz
+  `--cve-override-update-level-pattern`. Reguły obsługują wildcardy dla
+  współrzędnych Maven i wyrażenia regularne dla pełnej wersji, włącznie z
+  kwalifikatorem.
+- Dodano konfigurację wzorców w CLI, pliku JSON, workspace oraz Maven Pluginu.
+  Dla zwykłego planowania i `CVE_OVERRIDE` obowiązują niezależne reguły oraz
+  niezależne poziomy aktualizacji.
+- Dodano obsługę zarządzanych projektów zewnętrznych przez
+  `--managed-external-projects` i `managedExternalProjects`.
+- Rozszerzono graf parentów o wspólną strukturę parentów i importowanych BOM-ów,
+  wraz z informacją o przodkach i granicy repozytorium.
+- Dodano strategię `UPGRADE_EXT_PARENT` dla podatności dostarczanych przez
+  zarządzany zewnętrzny parent lub dalszy łańcuch parent/BOM.
+- Ustalono kolejność strategii: `UPGRADE_PARENT`, następnie
+  `UPGRADE_EXT_PARENT`, a na końcu `CVE_OVERRIDE`.
+- Dodano uwierzytelnianie prywatnych repozytoriów Maven na podstawie wpisów
+  `<server>` w `${user.home}/.m2/settings.xml`. Credentials są dopasowywane po
+  `server.id` i przekazywane do pobierania `maven-metadata.xml`.
+- Rozszerzono cache wersji o bezpieczne wykorzystanie credentials bez
+  zapisywania haseł w cache, workspace ani logach.
+
+### Poprawione działanie
+
+- Poprawiono rozpoznawanie strategii aktualizacji na granicy lokalnego repozytorium
+  i zewnętrznego parenta.
+- Zapewniono, że nowsza wersja zewnętrznego parenta jest obsługiwana jako
+  `UPGRADE_PARENT`, a `UPGRADE_EXT_PARENT` pozostaje wariantem informacyjnym,
+  gdy nie ma dostępnej wersji docelowej.
+- Poprawiono parser źródłowych POM-ów po migracji do JDK 17, przywracając
+  prawidłowe usuwanie elementów z `Deque`.
+- Usunięto zależność kodu od metod list dostępnych dopiero w nowszych wersjach
+  JDK i dostosowano konfigurację projektu do JDK 17.
+- Odczyt błędnego lub nieobecnego `settings.xml` nie przerywa obsługi
+  repozytoriów publicznych; nieobsługiwane zaszyfrowane hasła są raportowane jako
+  ostrzeżenia bez ich ujawniania.
+
+### Testy i dokumentacja
+
+- Dodano testy reguł wzorców wersji, grafu parentów, zarządzanych projektów
+  zewnętrznych oraz priorytetu `UPGRADE_PARENT` nad `UPGRADE_EXT_PARENT`.
+- Dodano testy odczytu credentials z `settings.xml`, dopasowania po identyfikatorze,
+  priorytetu jawnych danych, błędnego XML, zaszyfrowanych haseł i przekazania
+  danych do klienta metadanych.
+- Zweryfikowano moduł `core`: 171 testów zakończyło się pomyślnie.
+
 ## 0.3.0 — 2026-12-01
 
 ### Dodane funkcjonalności

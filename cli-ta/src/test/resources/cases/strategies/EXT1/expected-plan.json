@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "repository": { },
+  "updateLevel": "MINOR",
+  "items": [ {
+    "project": {
+      "groupId": "scafixfixture.app",
+      "artifactId": "app-ext1",
+      "version": "1.0.0",
+      "pomPath": "pom.xml"
+    },
+    "artifact": {
+      "groupId": "scafixfixture.external",
+      "artifactId": "parent-parent-ext1"
+    },
+    "currentVersion": "1.0.0",
+    "targetVersion": null,
+    "strategy": "UPGRADE_EXT_PARENT",
+    "finding": {
+      "identifier": "CVE-2026-1601",
+      "source": "CANONICAL_REPORT",
+      "occurrencePathId": "scafixfixture.app:app-ext1:1.0.0/0"
+    },
+    "pomSha256": "",
+    "status": "PLANNED",
+    "warnings": [ ],
+    "errors": [ ],
+    "details": {
+      "sourceSection": "DEPENDENCY_MANAGEMENT",
+      "sourceCoordinates": "scafixfixture.external:parent-parent-ext1",
+      "versionExpression": "1.2.0",
+      "affectedLibraries": "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "affectedCves": "CVE-2026-1601",
+      "occurrencePaths": "scafixfixture.app:app-ext1:1.0.0/0",
+      "sourceOwnership": "EXTERNAL_PARENT",
+      "propertyOwnership": "UNKNOWN",
+      "editCurrentExpression": "1.0.0",
+      "targetElements": "/project/parent/version"
+    },
+    "errorMessage": null
+  } ],
+  "warnings": [ ],
+  "errors": [ ],
+  "status": null
+}

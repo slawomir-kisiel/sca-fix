@@ -10,12 +10,12 @@
       "pomPath" : "pom.xml"
     },
     "artifact" : {
-      "groupId" : "org.springframework",
-      "artifactId" : "spring-core"
+      "groupId" : "org.springframework.boot",
+      "artifactId" : "spring-boot-starter-parent"
     },
-    "currentVersion" : "6.1.14",
-    "targetVersion" : "6.2.19",
-    "strategy" : "CVE_OVERRIDE",
+    "currentVersion" : "3.3.5",
+    "targetVersion" : "3.5.0",
+    "strategy" : "UPGRADE_PARENT",
     "finding" : {
       "identifier" : "CVE-2026-0001",
       "source" : "CANONICAL_REPORT",
@@ -34,12 +34,15 @@
       "occurrencePaths" : "com.example:app:1.0.0/0",
       "sourceOwnership" : "FOREIGN_PROJECT",
       "propertyOwnership" : "UNKNOWN",
-      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.org.springframework.spring-core",
-      "propertyName" : "cve-override.org.springframework.spring-core"
+      "editCurrentExpression" : "3.3.5",
+      "targetElements" : "/project/parent/version"
     },
     "errorMessage" : null
   } ],
-  "warnings" : [ ],
+  "warnings" : [ {
+    "reason" : "NO_VERSION_RECOMMENDATION",
+    "message" : "library=org.springframework:spring-core currentVersion=6.2.19 updateLevel=MINOR"
+  } ],
   "errors" : [ ],
   "status" : null
 }

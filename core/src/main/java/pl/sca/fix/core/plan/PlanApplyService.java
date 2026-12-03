@@ -59,6 +59,16 @@ public final class PlanApplyService {
                 LOG.info("Skipping plan item itemId={} strategy={} reason=DISABLED_STRATEGY", item.itemId(), item.strategy());
                 continue;
             }
+            if ("UPGRADE_EXT_PARENT".equalsIgnoreCase(item.strategy())) {
+                String message = "Change must be applied in external repository: "
+                        + item.artifact().groupId() + ":" + item.artifact().artifactId();
+                skipped++;
+                updated.add(copy(item, "SKIPPED", message));
+                results.add(new PlanApplyItemResult(item.itemId(), "SKIPPED", false, "", message));
+                LOG.info("Skipping external parent item itemId={} artifact={} reason=EXTERNAL_REPOSITORY",
+                        item.itemId(), item.artifact().groupId() + ":" + item.artifact().artifactId());
+                continue;
+            }
             if ("APPLIED".equalsIgnoreCase(item.status()) || "SKIPPED".equalsIgnoreCase(item.status())) {
                 skipped++;
                 updated.add(item);
