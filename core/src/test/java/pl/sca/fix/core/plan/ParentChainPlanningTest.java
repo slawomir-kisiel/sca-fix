@@ -2,6 +2,8 @@ package pl.sca.fix.core.plan;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -257,6 +259,18 @@ class ParentChainPlanningTest {
             assertEquals("platform-parent", decision.artifact().artifactId());
             assertEquals("1.0", decision.currentVersion());
             assertEquals(null, decision.targetVersion());
+
+            PlanningCandidate withoutVulnerabilityUpgrade = candidate.withTargets(null, null, List.of());
+            PlanningStrategyContext blockedContext = new PlanningStrategyContextFactory(new NioFileSystemAdapter()).create(
+                    withoutVulnerabilityUpgrade, List.of(app), repository,
+                    Map.of("com.external:platform-parent", versions("1.0")), UpdateLevel.MINOR,
+                    ParentPropertyOverrideStrategy.PROJECT, true, null, CustomUpdateLevelRules.empty(),
+                    UpdateLevelPatternRules.empty(),
+                    ManagedExternalProjectRules.parse(List.of("com.external:parent-*")));
+            StrategyResolution blocked = new PlanningStrategyResolver().resolve(withoutVulnerabilityUpgrade,
+                    blockedContext);
+            assertNull(blockedContext.parentUpgrade());
+            assertTrue(blocked.decisions().isEmpty());
         } finally {
             if (oldMavenRepository == null) System.clearProperty("maven.repo.local");
             else System.setProperty("maven.repo.local", oldMavenRepository);

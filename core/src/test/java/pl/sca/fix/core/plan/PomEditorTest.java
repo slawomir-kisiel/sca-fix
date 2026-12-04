@@ -183,7 +183,7 @@ class PomEditorTest {
     }
 
     @Test
-    void validatesParentPropertyOverrideAgainstSourceProjectCoordinates() throws Exception {
+    void doesNotUseVersionSourceCoordinatesAsParentCoordinates() throws Exception {
         Path pom = write("""
                 <project>
                     <modelVersion>4.0.0</modelVersion>
@@ -198,6 +198,77 @@ class PomEditorTest {
 
         assertTrue(change.changed());
         assertTrue(change.changedContent().contains("<logback.version>1.6.8</logback.version>"));
+        assertTrue(change.changedContent().contains("<groupId>com.coig.eflow</groupId>"));
+        assertTrue(change.changedContent().contains("<artifactId>eflow</artifactId>"));
+    }
+
+    @Test
+    void validatesExplicitMatchingParentCoordinates() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent><groupId>org.example</groupId><artifactId>platform</artifactId><version>2.0</version></parent>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "g", "a",
+                "1.0", "2.0", "shared.version", null, null, null, null,
+                Map.of("parentGroupId", "org.example", "parentArtifactId", "platform"), null));
+
+        assertTrue(change.changed());
+        assertTrue(change.changedContent().contains("<shared.version>2.0</shared.version>"));
+    }
+
+    @Test
+    void rejectsExplicitMismatchingParentCoordinatesWithoutChangingFile() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent><groupId>org.example</groupId><artifactId>platform</artifactId><version>2.0</version></parent>
+                    <properties><shared.version>1.0</shared.version></properties>
+                </project>
+                """);
+
+        PomEditException exception = assertThrows(PomEditException.class, () -> editor().prepare(
+                new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "g", "a", "1.0", "2.0",
+                        "shared.version", null, null, null, null,
+                        Map.of("parentGroupId", "org.other", "parentArtifactId", "platform"), null)));
+
+        assertEquals("PARENT_COORDINATES_MISMATCH", exception.issue().reason());
+        assertTrue(Files.readString(pom).contains("<shared.version>1.0</shared.version>"));
+    }
+
+    @Test
+    void rejectsIncompleteExplicitParentCoordinates() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <parent><groupId>org.example</groupId><artifactId>platform</artifactId><version>2.0</version></parent>
+                </project>
+                """);
+
+        PomEditException exception = assertThrows(PomEditException.class, () -> editor().prepare(
+                new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "g", "a", "1.0", "2.0",
+                        "shared.version", null, null, null, null,
+                        Map.of("parentGroupId", "org.example"), null)));
+
+        assertEquals("PARENT_COORDINATES_INCOMPLETE", exception.issue().reason());
+        assertFalse(Files.readString(pom).contains("shared.version"));
+    }
+
+    @Test
+    void rejectsParentPropertyOverrideWhenParentIsMissing() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                </project>
+                """);
+
+        PomEditException exception = assertThrows(PomEditException.class, () -> editor().prepare(
+                new PomEditRequest(pom, "PARENT_PROPERTY_OVERRIDE", "g", "a", "1.0", "2.0",
+                        "shared.version", null, null, null, null, Map.of(), null)));
+
+        assertEquals("PARENT_NOT_FOUND", exception.issue().reason());
     }
 
     @Test

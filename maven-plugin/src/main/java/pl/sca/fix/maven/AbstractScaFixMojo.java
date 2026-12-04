@@ -3,7 +3,9 @@ package pl.sca.fix.maven;
 import java.io.File;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.apache.maven.plugin.AbstractMojo;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugin.MojoFailureException;
@@ -81,6 +83,7 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         } catch (RuntimeException exception) {
             throw new MojoExecutionException("SCA_FIX_INVALID_CONFIGURATION: " + safeMessage(exception), exception);
         }
+        getLog().info("SCA-fix resolved parameters " + resolvedConfiguration(configuration));
         getLog().info("SCA-fix goal=" + command + " mode=" + policy.name().toLowerCase().replace('_', '-')
                 + " repository=" + configuration.repository() + " projects=" + configuration.projects());
         try {
@@ -204,6 +207,58 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
     }
 
     private static String nonBlank(String value) { return value == null || value.isBlank() ? null : value; }
+
+    private static Map<String, Object> resolvedConfiguration(CliConfiguration configuration) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        values.put("command", configuration.command());
+        values.put("scanMode", configuration.scanMode());
+        values.put("workspaceId", configuration.workspaceId());
+        values.put("repository", configuration.repository());
+        values.put("projects", configuration.projects());
+        values.put("reportSource", configuration.reportSource());
+        values.put("reportInput", configuration.reportInput());
+        values.put("reportOutput", configuration.reportOutput());
+        values.put("plan", configuration.plan());
+        values.put("updateLevel", configuration.updateLevel());
+        values.put("ambiguousStrategy", configuration.ambiguousStrategy());
+        values.put("versionInfoTtl", configuration.versionInfoTtl());
+        values.put("ignoreLocalChanges", configuration.ignoreLocalChanges());
+        values.put("commit", configuration.commit());
+        values.put("pushBranch", configuration.pushBranch());
+        values.put("overrideReview", configuration.overrideReview());
+        values.put("configFile", configuration.configFile());
+        values.put("workspaceRoot", configuration.workspaceRoot());
+        values.put("pomsRoot", configuration.pomsRoot());
+        values.put("verbose", configuration.verbose());
+        values.put("proxyHost", configuration.proxyHost());
+        values.put("proxyPort", configuration.proxyPort());
+        values.put("proxyUsername", configuration.proxyUsername());
+        values.put("proxyPassword", mask(configuration.proxyPassword()));
+        values.put("apply", configuration.apply());
+        values.put("disabledStrategies", configuration.disabledStrategies());
+        values.put("skipLibraries", configuration.skipLibraries());
+        values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());
+        values.put("nvdApiKey", mask(configuration.nvdApiKey()));
+        values.put("nvdApiServerId", configuration.nvdApiServerId());
+        values.put("ossIndexServerId", configuration.ossIndexServerId());
+        values.put("dependencyCheckVersion", configuration.dependencyCheckVersion());
+        values.put("reportFormat", configuration.reportFormat());
+        values.put("parentPropertyOverrideStrategy", configuration.parentPropertyOverrideStrategy());
+        values.put("threads", configuration.threads());
+        values.put("resultMode", configuration.resultMode());
+        values.put("upgradeAll", configuration.upgradeAll());
+        values.put("customUpdateLevels", configuration.customUpdateLevels());
+        values.put("cveOverrideCustomUpdateLevels", configuration.cveOverrideCustomUpdateLevels());
+        values.put("updateLevelPatterns", configuration.updateLevelPatterns());
+        values.put("cveOverrideUpdateLevelPatterns", configuration.cveOverrideUpdateLevelPatterns());
+        values.put("managedExternalProjects", configuration.managedExternalProjects());
+        return values;
+    }
+
+    private static String mask(String value) {
+        return value == null || value.isBlank() ? value : "***";
+    }
+
     private static String safeMessage(Throwable exception) {
         return exception.getMessage() == null || exception.getMessage().isBlank()
                 ? exception.getClass().getSimpleName() : exception.getMessage();

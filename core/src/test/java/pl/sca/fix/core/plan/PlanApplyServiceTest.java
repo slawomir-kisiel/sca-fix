@@ -140,6 +140,36 @@ class PlanApplyServiceTest {
     }
 
     @Test
+    void appliesParentPropertyOverrideWhenSourceCoordinatesAreNotDirectParent() throws Exception {
+        Path pom = write("module/pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <parent>
+                    <groupId>pl.ing.iwa.spring.boot</groupId>
+                    <artifactId>iwa-spring-boot-libs-parent</artifactId>
+                    <version>1.0.0</version>
+                  </parent>
+                  <properties>
+                    <hibernate.version>6.2.0</hibernate.version>
+                  </properties>
+                </project>
+                """);
+        PlanItem item = new PlanItem("external-property-source",
+                new PlanProject("org.example", "module", "1.0.0", "module/pom.xml"),
+                new PlanArtifact("org.hibernate", "hibernate-core"), "6.2.0", "7.4.17.Final",
+                "PARENT_PROPERTY_OVERRIDE", null, new NioFileSystemAdapter().sha256(pom), "commit", "PLANNED",
+                List.of(), List.of(), Map.of("propertyName", "hibernate.version",
+                        "sourceCoordinates", "org.springframework.boot:spring-boot-dependencies:3.5.0"));
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("APPLIED", result.plan().items().get(0).status());
+        String updated = Files.readString(pom);
+        assertTrue(updated.contains("<hibernate.version>7.4.17.Final</hibernate.version>"));
+        assertTrue(updated.contains("<artifactId>iwa-spring-boot-libs-parent</artifactId>"));
+    }
+
+    @Test
     void appliesRemovePropertyPlanItem() throws Exception {
         Path pom = write("module/pom.xml", """
                 <project>

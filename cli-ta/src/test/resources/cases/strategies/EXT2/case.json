@@ -1,0 +1,5 @@
+{
+  "name": "managed-external-parent-without-vulnerable-upgrade",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json"
+}

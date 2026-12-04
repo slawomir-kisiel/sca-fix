@@ -62,7 +62,7 @@ public final class VersionSourceResolver {
             return new VersionSource(key, effectiveDependency.version(), effectiveSection,
                     originGav, source.projectId(), null, null, location == null ? null : location.line(),
                     expression, property, null, null, null, false, status,
-                    status == VersionSource.Status.RESOLVED ? null : "COMPLEX_VERSION_EXPRESSION");
+                    status == VersionSource.Status.RESOLVED ? null : "COMPLEX_VERSION_EXPRESSION", location);
         }
 
         try {
@@ -92,7 +92,7 @@ public final class VersionSourceResolver {
                     propertySource == null ? null : propertySource.value(),
                     propertySource == null ? null : propertySource.path(),
                     propertySource == null ? null : propertySource.line(), editable, status,
-                    status == VersionSource.Status.RESOLVED ? null : "COMPLEX_VERSION_EXPRESSION");
+                    status == VersionSource.Status.RESOLVED ? null : "COMPLEX_VERSION_EXPRESSION", location);
         } catch (RuntimeException exception) {
             return unresolved(key, effectiveDependency.version(), effectiveSection,
                     "SOURCE_POM_READ_FAILED: " + safeMessage(exception));

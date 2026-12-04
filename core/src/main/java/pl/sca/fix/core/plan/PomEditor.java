@@ -160,11 +160,14 @@ public final class PomEditor {
     private void validateParentCoordinates(String xml, PomEditRequest request) {
         ElementRange parent = section(xml, "parent", 0);
         if (parent == null) throw failure("PARENT_NOT_FOUND", "Project parent not found in " + request.pomPath());
-        String[] sourceCoordinates = request.details().getOrDefault("sourceCoordinates", "").split(":");
-        String expectedGroup = request.details().getOrDefault("parentGroupId",
-                sourceCoordinates.length >= 2 ? sourceCoordinates[0] : request.groupId());
-        String expectedArtifact = request.details().getOrDefault("parentArtifactId",
-                sourceCoordinates.length >= 2 ? sourceCoordinates[1] : request.artifactId());
+        String expectedGroup = request.details().get("parentGroupId");
+        String expectedArtifact = request.details().get("parentArtifactId");
+        boolean hasGroup = expectedGroup != null && !expectedGroup.isBlank();
+        boolean hasArtifact = expectedArtifact != null && !expectedArtifact.isBlank();
+        if (hasGroup != hasArtifact)
+            throw failure("PARENT_COORDINATES_INCOMPLETE",
+                    "Both parentGroupId and parentArtifactId are required for explicit parent validation");
+        if (!hasGroup) return;
         String actualGroup = elementText(xml, parent, "groupId");
         String actualArtifact = elementText(xml, parent, "artifactId");
         if (!expectedGroup.equals(actualGroup) || !expectedArtifact.equals(actualArtifact))

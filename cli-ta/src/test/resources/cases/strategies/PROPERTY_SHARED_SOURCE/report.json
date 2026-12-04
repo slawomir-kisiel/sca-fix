@@ -1,0 +1,26 @@
+{
+  "projectInfo": {
+    "name": "app-shared-property",
+    "groupID": "scafixfixture.external",
+    "artifactID": "app-shared-property",
+    "version": "1.0.0",
+    "reportDate": "2026-01-01T00:00:00Z"
+  },
+  "scanInfo": { "engineVersion": "fixture" },
+  "dependencies": [
+    {
+      "fileName": "vulnerable-library-1.2.0.pom",
+      "groupId": "scafixfixture.vulnerable",
+      "artifactId": "vulnerable-library",
+      "version": "1.2.0",
+      "vulnerabilities": [{ "name": "CVE-2026-2001", "severity": "HIGH", "cvssv3": { "baseScore": 7.5 } }]
+    },
+    {
+      "fileName": "another-vulnerable-library-1.2.0.pom",
+      "groupId": "scafixfixture.vulnerable",
+      "artifactId": "another-vulnerable-library",
+      "version": "1.2.0",
+      "vulnerabilities": [{ "name": "CVE-2026-2002", "severity": "HIGH", "cvssv3": { "baseScore": 7.5 } }]
+    }
+  ]
+}

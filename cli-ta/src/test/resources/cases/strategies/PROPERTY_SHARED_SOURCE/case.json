@@ -1,0 +1,5 @@
+{
+  "configuration": "../../../configurations/scan-minor.json",
+  "expectedPlan": "expected-plan.json",
+  "name": "PROPERTY_SHARED_SOURCE"
+}

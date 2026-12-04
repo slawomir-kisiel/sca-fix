@@ -194,7 +194,8 @@ public final class PlanningService {
         Map<PlanningCandidate, PlanningStrategyContext> contextsByCandidate = new LinkedHashMap<>();
         for (PlanningCandidate candidate : candidateList) {
             PlanningStrategyContext context = contexts.create(candidate, projects, repository, versions, level,
-                    overrideStrategy, allowParentUpgrade, null, customRules, patternRules, managedExternalProjects);
+                    overrideStrategy, allowParentUpgrade, null, customRules, patternRules, managedExternalProjects,
+                    candidateList);
             contextsByCandidate.put(candidate, context);
         }
         Map<PlanningCandidate, PlanningProject> overrideTargets = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT

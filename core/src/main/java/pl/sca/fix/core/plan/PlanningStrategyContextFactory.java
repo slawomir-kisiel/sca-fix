@@ -79,6 +79,18 @@ public final class PlanningStrategyContextFactory {
             boolean allowParentUpgrade, PlanningProject deepestCommonParent,
             CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules,
             ManagedExternalProjectRules managedExternalProjects) {
+        return create(candidate, projects, repository, versions, updateLevel, overrideStrategy,
+                allowParentUpgrade, deepestCommonParent, customRules, patternRules,
+                managedExternalProjects, List.of(candidate));
+    }
+
+    /** Creates a context using all candidates from the current planning run for property conflict detection. */
+    public PlanningStrategyContext create(PlanningCandidate candidate, List<PlanningProject> projects,
+            Path repository, Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel updateLevel, ParentPropertyOverrideStrategy overrideStrategy,
+            boolean allowParentUpgrade, PlanningProject deepestCommonParent,
+            CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules,
+            ManagedExternalProjectRules managedExternalProjects, List<PlanningCandidate> planningCandidates) {
         List<PlanningProject> allProjects = projects == null ? List.of() : projects;
         Path root = repository.toAbsolutePath().normalize();
         prepareProjectIndex(allProjects, root);
@@ -103,7 +115,7 @@ public final class PlanningStrategyContextFactory {
                         && hasExternalSource(analyzed.effectivePom(), source.sourceCoordinates()))
                     || externalParentDefinesPropertyForLibrary(analyzed, source.propertyName(),
                             candidate.library().groupId() + ":" + candidate.library().artifactId()));
-        boolean conflict = externalPropertyMatch && propertyUsedForAnotherId(source, propertyProject, root);
+        boolean conflict = externalPropertyMatch && propertyUsedForAnotherId(candidate, planningCandidates);
         PlanningProject deepestCommon = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT
                 ? deepestCommonParent : null;
         PlanningStrategyContext.ParentUpgrade parentUpgrade = allowParentUpgrade
@@ -246,6 +258,11 @@ public final class PlanningStrategyContextFactory {
             CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules,
             ManagedExternalProjectRules managedExternalProjects) {
         if (parentsTree == null) return null;
+        // A managed external parent is only an alternative change location for
+        // an actual vulnerable-library upgrade. It must not be proposed merely
+        // because the external parent is allow-listed when V has no eligible
+        // newer version of its own.
+        if (!hasVulnerableLibraryUpgrade(candidate)) return null;
         String projectId = candidate.project().effectivePom().groupId() + ":"
                 + candidate.project().effectivePom().artifactId();
         ParentsTree.Boundary boundary = parentsTree.boundary(projectId, sourceGroupId + ":" + sourceArtifactId);
@@ -292,6 +309,20 @@ public final class PlanningStrategyContextFactory {
                 : new PlanningStrategyContext.ParentUpgrade(owner, external.groupId(), external.artifactId(),
                 current, target, sourceGroupId + ":" + sourceArtifactId, "/project/properties/" + property,
                 expression, "BOM", property);
+    }
+
+    private static boolean hasVulnerableLibraryUpgrade(PlanningCandidate candidate) {
+        return isNewer(candidate.currentVersion(), candidate.targetVersion())
+                || isNewer(candidate.currentVersion(), candidate.cveOverrideTargetVersion());
+    }
+
+    private static boolean isNewer(String current, String target) {
+        if (current == null || current.isBlank() || target == null || target.isBlank()) return false;
+        try {
+            return MavenVersionComparator.compareVersions(target, current) > 0;
+        } catch (RuntimeException exception) {
+            return false;
+        }
     }
 
     private PlanningProject projectById(String id) {
@@ -405,15 +436,31 @@ public final class PlanningStrategyContextFactory {
         return null;
     }
 
-    private boolean propertyUsedForAnotherId(VersionSource source, PlanningProject propertyProject, Path root) {
+    static boolean propertyUsedForAnotherId(PlanningCandidate candidate, List<PlanningCandidate> planningCandidates) {
+        VersionSource source = candidate.source();
         if (source.propertyName() == null) return false;
-        String vulnerableKey = source.libraryKey();
-        Path sourcePath = propertyProject == null ? source.propertyPomPath() : propertyProject.pomPath();
-        if (sourcePath == null || !files.exists(sourcePath)) return false;
-        return sourceReader.read(sourcePath).dependencies().stream()
-                .anyMatch(dependency -> source.propertyName().equals(propertyName(dependency.version()))
-                        && !dependency.key().equals(vulnerableKey));
+        String physicalPropertyKey = source.physicalPropertyKey();
+        if (physicalPropertyKey == null) return false;
+        return (planningCandidates == null ? List.<PlanningCandidate>of() : planningCandidates).stream()
+                .filter(Objects::nonNull)
+                .map(PlanningCandidate::source)
+                .filter(other -> physicalPropertyKey.equals(other.physicalPropertyKey()))
+                .map(PlanningStrategyContextFactory::versionLocation)
+                .filter(Objects::nonNull)
+                .distinct()
+                .count() > 1;
     }
+
+    private static VersionLocation versionLocation(VersionSource source) {
+        EffectivePom.VersionLocation location = source.versionLocation();
+        if (location != null && location.artifact() != null && !location.artifact().isBlank()
+                && location.line() != null) return new VersionLocation(location.artifact(), location.line());
+        if (source.sourceCoordinates() == null || source.sourceCoordinates().isBlank()
+                || source.sourceLine() == null) return null;
+        return new VersionLocation(source.sourceCoordinates(), source.sourceLine());
+    }
+
+    private record VersionLocation(String artifact, Integer line) { }
 
     private static boolean localParentSource(PlanningProject analyzed, Path propertyPomPath, Path repository) {
         if (propertyPomPath == null) return false;

@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "repository": { },
+  "updateLevel": "MINOR",
+  "items": [ ],
+  "warnings": [ {
+    "reason": "NO_VERSION_RECOMMENDATION",
+    "message": "library=scafixfixture.vulnerable:vulnerable-library currentVersion=1.2.0 updateLevel=MINOR"
+  } ],
+  "errors": [ ],
+  "status": null
+}
