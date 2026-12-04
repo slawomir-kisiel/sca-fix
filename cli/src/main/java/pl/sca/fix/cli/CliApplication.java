@@ -33,7 +33,7 @@ public final class CliApplication {
                 return 0;
             }
             if (contains(args, "--version")) {
-                System.out.println("sca-fix-cli 0.1.0-SNAPSHOT");
+                System.out.println(CliVersion.displayName());
                 return 0;
             }
             CliConfiguration configuration = new CliConfigurationParser().parse(args);

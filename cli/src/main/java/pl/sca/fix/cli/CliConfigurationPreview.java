@@ -16,7 +16,7 @@ public final class CliConfigurationPreview {
             return;
         }
         if (contains(args, "--version")) {
-            System.out.println("sca-fix-cli 0.1.0-SNAPSHOT");
+            System.out.println(CliVersion.displayName());
             return;
         }
         try {
@@ -35,7 +35,7 @@ public final class CliConfigurationPreview {
     }
 
     public static void printHelp() {
-        System.out.println("sca-fix-cli 0.1.0-SNAPSHOT");
+        System.out.println(CliVersion.displayName());
         System.out.println();
         System.out.println("Użycie:");
         System.out.println("  sca-fix-cli <komenda> [opcje]");
@@ -138,7 +138,7 @@ public final class CliConfigurationPreview {
     }
 
     private static void printLegacyHelp() {
-        System.out.println("sca-fix-cli 0.1.0-SNAPSHOT");
+        System.out.println(CliVersion.displayName());
         System.out.println();
         System.out.println("Użycie:");
         System.out.println("  sca-fix-cli <komenda> [opcje]");

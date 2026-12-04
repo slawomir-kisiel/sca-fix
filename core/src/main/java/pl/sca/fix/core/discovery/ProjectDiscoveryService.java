@@ -41,15 +41,10 @@ public final class ProjectDiscoveryService {
             descriptors.put(pomPath, parser.parse(root, pomPath));
         }
 
-        Map<Path, ProjectModel> projects = new LinkedHashMap<>();
         Map<Path, ArtifactCoordinate> resolved = new HashMap<>();
-        for (Path path : descriptors.keySet()) {
-            projects.put(path, toProject(path, descriptors, resolved, new ArrayDeque<>()));
-        }
-
-        List<Path> selectedPaths = deduplicatePhysicalPaths(root, selectPaths(request, descriptors, projects));
+        List<Path> selectedPaths = deduplicatePhysicalPaths(root, selectPaths(request, descriptors, resolved));
         List<ProjectModel> selected = selectedPaths.stream()
-                .map(projects::get)
+                .map(path -> toProject(path, descriptors, resolved, new ArrayDeque<>()))
                 .sorted(Comparator.comparing(ProjectModel::pomPath))
                 .toList();
         ensureUniqueCoordinates(selected);
@@ -106,13 +101,13 @@ public final class ProjectDiscoveryService {
 
     private List<Path> selectPaths(ProjectDiscoveryRequest request,
                                    Map<Path, PomDescriptor> descriptors,
-                                   Map<Path, ProjectModel> projects) {
+                                   Map<Path, ArtifactCoordinate> resolved) {
         List<ProjectSelector> selectors = selectors(request.selectors());
         Set<Path> selected = new HashSet<>();
         for (ProjectSelector selector : selectors) {
-            List<Path> matches = projects.entrySet().stream()
-                    .filter(entry -> selector.matches(entry.getValue()))
-                    .map(Map.Entry::getKey)
+            List<Path> matches = descriptors.keySet().stream()
+                    .filter(path -> selector.mayMatch(descriptors.get(path)))
+                    .filter(path -> selector.matches(toProject(path, descriptors, resolved, new ArrayDeque<>())))
                     .toList();
             if (matches.isEmpty()) {
                 throw new ProjectDiscoveryException("Project selector did not match any project: " + selector.value());

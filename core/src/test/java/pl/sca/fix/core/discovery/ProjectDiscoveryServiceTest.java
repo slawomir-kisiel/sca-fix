@@ -91,6 +91,33 @@ class ProjectDiscoveryServiceTest {
     }
 
     @Test
+    void supportsPrefixWildcardsInGroupAndArtifactSelectors() throws Exception {
+        write("a/pom.xml", pom("pl.sca.fix", "sca-fix-core", "1.0", null, null));
+        write("b/pom.xml", pom("pl.sca.other", "sca-fix-cli", "1.0", null, null));
+        write("c/pom.xml", pom("org.other", "sca-fix-cli", "1.0", null, null));
+        PortTestDoubles.StubGitPort git = git("a/pom.xml", "b/pom.xml", "c/pom.xml");
+
+        assertEquals(2, service(git).discover(ProjectDiscoveryRequest.cli(repository, List.of("pl.sca*:*")))
+                .projects().size());
+        assertEquals(3, service(git).discover(ProjectDiscoveryRequest.cli(repository, List.of("*:sca-fix-*")))
+                .projects().size());
+    }
+
+    @Test
+    void ignoresAmbiguousLocalParentOutsideSelectedScope() throws Exception {
+        write("app/pom.xml", pom("pl.sca.fix", "app", "1.0", null, null));
+        write("fixtures/one/pom.xml", pom("scafixfixture.local", "common-parent", "1.0", null, null));
+        write("fixtures/two/pom.xml", pom("scafixfixture.local", "common-parent", "1.0", null, null));
+        PortTestDoubles.StubGitPort git = git("app/pom.xml", "fixtures/one/pom.xml", "fixtures/two/pom.xml");
+
+        ProjectDiscoveryResult result = service(git).discover(
+                ProjectDiscoveryRequest.cli(repository, List.of("pl.sca*:*")));
+
+        assertEquals(List.of(Path.of("app/pom.xml")),
+                result.projects().stream().map(project -> project.pomPath()).toList());
+    }
+
+    @Test
     void treatsDifferentTrackedAliasesOfOnePomAsOneProject() throws Exception {
         write("a/pom.xml", pom("com.test", "same", "1.0", null, null));
         Files.createDirectories(repository.resolve("b"));
