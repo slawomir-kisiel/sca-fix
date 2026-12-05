@@ -7,6 +7,7 @@ import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.report.UpdateLevel;
+import pl.sca.fix.core.pipeline.BuildPlatform;
 
 /** Immutable, validated CLI input. It contains no backend or Spring types. */
 public record CliConfiguration(
@@ -51,7 +52,8 @@ public record CliConfiguration(
         List<String> cveOverrideCustomUpdateLevels,
         List<String> updateLevelPatterns,
         List<String> cveOverrideUpdateLevelPatterns,
-        List<String> managedExternalProjects) {
+        List<String> managedExternalProjects,
+        BuildPlatform platform) {
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
                             List<String> projects, String reportSource, String reportInput, String reportOutput,
                             String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
@@ -68,7 +70,7 @@ public record CliConfiguration(
                 overrideReview, configFile, workspaceRoot, pomsRoot, verbose, proxyHost, proxyPort, proxyUsername,
                 proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel, nvdApiKey,
                 nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
-                parentPropertyOverrideStrategy, threads, resultMode, upgradeAll, List.of(), List.of(), List.of(), List.of(), List.of());
+                parentPropertyOverrideStrategy, threads, resultMode, upgradeAll, List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN);
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -138,6 +140,7 @@ public record CliConfiguration(
         updateLevelPatterns = UpdateLevelPatternRules.parse(updateLevelPatterns).descriptors();
         cveOverrideUpdateLevelPatterns = UpdateLevelPatternRules.parse(cveOverrideUpdateLevelPatterns).descriptors();
         managedExternalProjects = pl.sca.fix.core.plan.ManagedExternalProjectRules.parse(managedExternalProjects).descriptors();
+        platform = platform == null ? BuildPlatform.MAVEN : platform;
         nvdApiServerId = nvdApiServerId == null || nvdApiServerId.isBlank() ? "nvd" : nvdApiServerId.trim();
         ossIndexServerId = ossIndexServerId == null || ossIndexServerId.isBlank() ? "ossindex" : ossIndexServerId.trim();
         dependencyCheckVersion = dependencyCheckVersion == null || dependencyCheckVersion.isBlank() ? "12.1.9" : dependencyCheckVersion.trim();

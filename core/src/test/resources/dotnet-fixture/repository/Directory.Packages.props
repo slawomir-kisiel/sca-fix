@@ -1,0 +1,10 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Fixture.Managed" Version="3.1.0" />
+    <PackageVersion Include="Fixture.Tools" Version="$(FixturePackageVersion)" />
+  </ItemGroup>
+</Project>

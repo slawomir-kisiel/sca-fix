@@ -62,7 +62,7 @@ public final class CliPipelineRunner {
                 configuration.ambiguousStrategy(), configuration.versionInfoTtl(), configuration.verbose(), configuration.threads(),
                 configuration.resultMode().name(), configuration.nvdApiKey(), configuration.nvdApiServerId(),
                 configuration.ossIndexServerId(), configuration.dependencyCheckVersion(), configuration.reportFormat(),
-                configuration.pushBranch());
+                configuration.pushBranch(), configuration.platform());
 
         LOG.info("Resolved CLI configuration {}", resolvedConfiguration(configuration));
         LOG.info("Starting CLI pipeline command={} mode={} workspaceId={}", configuration.command(), mode,
@@ -119,6 +119,7 @@ public final class CliPipelineRunner {
     private static Map<String, Object> resolvedConfiguration(CliConfiguration configuration) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("command", configuration.command());
+        values.put("platform", configuration.platform());
         values.put("scanMode", configuration.scanMode());
         values.put("workspaceId", configuration.workspaceId());
         values.put("repository", configuration.repository());

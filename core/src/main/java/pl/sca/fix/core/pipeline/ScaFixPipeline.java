@@ -90,7 +90,8 @@ public final class ScaFixPipeline {
                         effectiveRequest.ambiguousStrategy(), effectiveRequest.versionInfoTtl(), effectiveRequest.verbose(),
                         effectiveRequest.threads(), effectiveRequest.resultMode(), effectiveRequest.nvdApiKey(),
                         effectiveRequest.nvdApiServerId(), effectiveRequest.ossIndexServerId(),
-                        effectiveRequest.dependencyCheckVersion(), effectiveRequest.reportFormat(), effectiveRequest.pushBranch());
+                        effectiveRequest.dependencyCheckVersion(), effectiveRequest.reportFormat(), effectiveRequest.pushBranch(),
+                        effectiveRequest.platform());
             }
         } else {
             store.saveConfiguration(state.workspaceId(), PipelineConfiguration.from(request));

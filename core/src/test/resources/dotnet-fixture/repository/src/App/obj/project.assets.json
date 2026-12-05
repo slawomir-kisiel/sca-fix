@@ -1,0 +1,23 @@
+{
+  "version": 3,
+  "project": {
+    "frameworks": {
+      "net8.0": {
+        "dependencies": {
+          "Fixture.Direct": { "target": "Package", "version": "[1.2.3, )" },
+          "Fixture.Managed": { "target": "Package", "version": "[3.1.0, )" }
+        }
+      }
+    }
+  },
+  "targets": {
+    "net8.0": {
+      "Fixture.Direct/1.2.3": {},
+      "Fixture.Managed/3.1.0": {}
+    }
+  },
+  "libraries": {
+    "Fixture.Direct/1.2.3": { "sha512": "fixture-direct" },
+    "Fixture.Managed/3.1.0": { "sha512": "fixture-managed" }
+  }
+}

@@ -80,6 +80,16 @@ final class ReportMappingSupport {
         return new String[] {coordinate.substring(0, slash), coordinate.substring(slash + 1), version};
     }
 
+    static String[] nugetCoordinateFromPurl(String purl) {
+        if (purl == null || !purl.startsWith("pkg:nuget/")) return null;
+        String value = purl.substring("pkg:nuget/".length());
+        int at = value.indexOf('@');
+        if (at <= 0 || at == value.length() - 1) return null;
+        String id = value.substring(0, at);
+        String version = value.substring(at + 1);
+        return version.isBlank() ? null : new String[]{"nuget", id, version};
+    }
+
     static List<String> strings(JsonNode node, String field) {
         List<String> result = new ArrayList<>();
         JsonNode values = node == null ? null : node.get(field);

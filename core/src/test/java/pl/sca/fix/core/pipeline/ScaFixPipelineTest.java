@@ -132,6 +132,26 @@ class ScaFixPipelineTest {
                 saved.toRequest("ws-parent-strategy", PipelineMode.CONTINUE).parentPropertyOverrideStrategy());
     }
 
+    @Test
+    void persistsSelectedPlatformWithWorkspaceConfiguration() {
+        MemoryStore store = new MemoryStore();
+        PipelineRequest configured = new PipelineRequest("ws-dotnet", REPOSITORY,
+                Path.of("workspaces"), Path.of("poms"), List.of("*"), UpdateLevel.MINOR, PipelineMode.NEW,
+                false, true, false, false, false, false, null, null, null, null, List.of(), List.of(),
+                UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
+                List.of(), List.of(), List.of(), List.of(), List.of(),
+                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.DOTNET);
+
+        new ScaFixPipeline(store, (stage, state) -> PipelineStageResult.completed(), new FakeGit(), fixedClock())
+                .run(configured);
+
+        PipelineConfiguration saved = store.configurations.get("ws-dotnet");
+        assertEquals(BuildPlatform.DOTNET, saved.platform());
+        assertEquals(BuildPlatform.DOTNET,
+                saved.toRequest("ws-dotnet", PipelineMode.CONTINUE).platform());
+    }
+
     private static PipelineRequest request(PipelineMode mode, String workspaceId,
                                            boolean report, boolean overrideReview) {
         return new PipelineRequest(workspaceId, REPOSITORY, Path.of("workspaces"), Path.of("poms"),

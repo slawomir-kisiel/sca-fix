@@ -22,6 +22,7 @@ import pl.sca.fix.core.report.UpdateLevel;
 import pl.sca.fix.core.plan.PlanSkipRule;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.plan.ManagedExternalProjectRules;
+import pl.sca.fix.core.pipeline.BuildPlatform;
 
 /** Parses and validates CLI configuration without starting any external process. */
 public final class CliConfigurationParser {
@@ -34,7 +35,7 @@ public final class CliConfigurationParser {
             "custom-update-level", "cve-override-custom-update-level",
             "update-level-pattern", "cve-override-update-level-pattern",
             "managed-external-projects",
-            "parent-property-override-strategy", "threads", "result", "pushBranch");
+            "parent-property-override-strategy", "threads", "result", "pushBranch", "platform");
     private static final Set<String> CONFIG_KEYS = new HashSet<>(KNOWN);
     static { CONFIG_KEYS.add("upgradeAll"); }
     private static final Map<String, String> CONFIG_ALIASES = Map.ofEntries(
@@ -152,7 +153,8 @@ public final class CliConfigurationParser {
                 listOrEmpty(v.get("cve-override-custom-update-level")),
                 listOrEmpty(v.get("update-level-pattern")),
                 listOrEmpty(v.get("cve-override-update-level-pattern")),
-                listOrEmpty(v.get("managed-external-projects")));
+                listOrEmpty(v.get("managed-external-projects")),
+                enumValue(BuildPlatform.class, string(v, "platform"), "platform"));
     }
 
     private void validate(CliCommand command, ScanMode mode, String workspaceId, boolean workspaceOptionSeen, Map<String, Object> v) {
@@ -226,6 +228,7 @@ public final class CliConfigurationParser {
         values.put("verbose", false); values.put("workspace-root", "target/scafix/workspaces"); values.put("poms-root", "target/scafix/poms");
         values.put("threads", 1);
         values.put("upgradeAll", false);
+        values.put("platform", "MAVEN");
         return values;
     }
 

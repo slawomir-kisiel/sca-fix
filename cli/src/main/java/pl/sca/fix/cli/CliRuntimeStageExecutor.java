@@ -23,6 +23,24 @@ import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.discovery.ProjectDiscoveryRequest;
 import pl.sca.fix.core.discovery.ProjectDiscoveryResult;
 import pl.sca.fix.core.discovery.ProjectDiscoveryService;
+import pl.sca.fix.core.dotnet.discovery.DotNetDiscoveryRequest;
+import pl.sca.fix.core.dotnet.discovery.DotNetDiscoveryResult;
+import pl.sca.fix.core.dotnet.discovery.DotNetProject;
+import pl.sca.fix.core.dotnet.discovery.DotNetProjectDiscoveryService;
+import pl.sca.fix.core.dotnet.correlation.NuGetCorrelationService;
+import pl.sca.fix.core.dotnet.correlation.NuGetProjectGraph;
+import pl.sca.fix.core.dotnet.graph.NuGetAssetsParser;
+import pl.sca.fix.core.dotnet.model.DotNetPackageDeclaration;
+import pl.sca.fix.core.dotnet.model.DotNetProjectModel;
+import pl.sca.fix.core.dotnet.parser.DotNetProjectParser;
+import pl.sca.fix.core.dotnet.nuget.NuGetVersionRepositoryClient;
+import pl.sca.fix.core.dotnet.nuget.NuGetVersionResult;
+import pl.sca.fix.core.dotnet.plan.NuGetVersionRecommendation;
+import pl.sca.fix.core.dotnet.plan.NuGetVersionRecommendationService;
+import pl.sca.fix.core.dotnet.plan.DotNetPlanService;
+import pl.sca.fix.core.dotnet.edit.DotNetEditRequest;
+import pl.sca.fix.core.dotnet.edit.DotNetProjectEditor;
+import pl.sca.fix.core.dotnet.model.DotNetChangeLocation;
 import pl.sca.fix.core.discovery.MavenPomParser;
 import pl.sca.fix.core.git.GitProcessAdapter;
 import pl.sca.fix.core.maven.DependencyTreeFileWriter;
@@ -93,10 +111,13 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private final FileSystemPort files = new NioFileSystemAdapter();
     private final GitPort git;
     private final MavenProcessAdapter maven;
+    private final ProcessRunnerPort processes;
     private final ProjectDiscoveryService discovery;
+    private final DotNetProjectDiscoveryService dotnetDiscovery;
     private final EffectivePomCache effectivePoms;
     private final ScanReportImporter importer = new ScanReportImporter();
     private final CorrelationService correlationService = new CorrelationService();
+    private final NuGetCorrelationService nugetCorrelationService = new NuGetCorrelationService();
     private final PlanDocumentJsonCodec planCodec = new PlanDocumentJsonCodec();
     private final PlanningVersionRequirements versionRequirements;
     private final PomSourceModelReader sourcePoms;
@@ -106,6 +127,7 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private ProjectDiscoveryResult discovered;
     private final List<ProjectTree> projectTrees = new ArrayList<>();
     private final List<PlanningProject> planningProjects = new ArrayList<>();
+    private final List<NuGetProjectGraph> dotnetGraphs = new ArrayList<>();
     private CanonicalScanReport report;
     private CorrelationResult correlation;
     private PlanDocument plan;
@@ -118,10 +140,12 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     CliRuntimeStageExecutor(CliConfiguration configuration, ProcessRunnerPort processes) {
         this.configuration = Objects.requireNonNull(configuration, "configuration must not be null");
         Objects.requireNonNull(processes, "processes must not be null");
+        this.processes = processes;
         this.git = new GitProcessAdapter(processes);
         MavenToolConfiguration tools = MavenToolConfiguration.defaults(isWindows());
         this.maven = new MavenProcessAdapter(processes, files, tools);
         this.discovery = new ProjectDiscoveryService(git, files);
+        this.dotnetDiscovery = new DotNetProjectDiscoveryService(git, files);
         this.effectivePoms = new EffectivePomCache(files, maven);
         this.versionRequirements = new PlanningVersionRequirements(files);
         this.sourcePoms = new PomSourceModelReader(files, true);
@@ -144,6 +168,7 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     }
 
     private PipelineStageResult discover(WorkspaceState state) {
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return discoverDotnet(state);
         discovered = discovery.discover(ProjectDiscoveryRequest.cli(repository(), configuration.projects()));
         List<String> artifacts = List.of(path(state, "discovery.json").toString());
         writeJson(path(state, "discovery.json"), discovered.projects().stream().map(project -> Map.of(
@@ -154,7 +179,17 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         return PipelineStageResult.completed(artifacts.toArray(String[]::new));
     }
 
+    private PipelineStageResult discoverDotnet(WorkspaceState state) {
+        DotNetDiscoveryResult result = dotnetDiscovery.discover(new DotNetDiscoveryRequest(repository(), configuration.projects()));
+        writeJson(path(state, "discovery.json"), result);
+        LOG.info("Discovered .NET projects workspaceId={} projects={} configs={}", state.workspaceId(),
+                result.projects().size(), result.configurationFiles().size());
+        return new PipelineStageResult(List.of(path(state, "discovery.json").toString()),
+                result.unsupportedProjects().stream().map(path -> issue("UNSUPPORTED_PROJECT_TYPE", path.toString(), "DISCOVERY")).toList(), List.of());
+    }
+
     private PipelineStageResult analyseMaven(WorkspaceState state) {
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return analyseDotnet(state);
         ensureDiscovered();
         projectTrees.clear();
         planningProjects.clear();
@@ -194,6 +229,29 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
             executor.shutdown();
         }
         LOG.info("Maven analysis finished workspaceId={} projects={}", state.workspaceId(), projectTrees.size());
+        return new PipelineStageResult(artifacts, List.of(), List.of());
+    }
+
+    private PipelineStageResult analyseDotnet(WorkspaceState state) {
+        dotnetGraphs.clear();
+        DotNetDiscoveryResult result = dotnetDiscovery.discover(new DotNetDiscoveryRequest(repository(), configuration.projects()));
+        NuGetAssetsParser parser = new NuGetAssetsParser(files);
+        List<String> artifacts = new ArrayList<>();
+        for (DotNetProject project : result.projects()) {
+            Path assets = project.projectPath().getParent() == null
+                    ? Path.of("obj/project.assets.json") : project.projectPath().getParent().resolve("obj/project.assets.json");
+            Path absolute = repository().resolve(assets);
+            if (!files.exists(absolute)) {
+                artifacts.add(absolute.toString());
+                continue;
+            }
+            var graph = parser.parse(absolute);
+            dotnetGraphs.add(new NuGetProjectGraph(project.projectPath().toString(), project.projectPath(), graph));
+            Path output = workspace(state).resolve("projects").resolve(safeFileName(project.projectPath().toString()))
+                    .resolve("dependency-graph.json");
+            writeJson(output, graph);
+            artifacts.add(output.toString());
+        }
         return new PipelineStageResult(artifacts, List.of(), List.of());
     }
 
@@ -246,8 +304,18 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
 
     private PipelineStageResult correlate(WorkspaceState state) {
         ensureReport(state);
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return correlateDotnet(state);
         ensureTrees(state);
         correlation = correlationService.correlate(report, projectTrees, configuration.updateLevel());
+        Path output = path(state, "correlations.json");
+        files.writeAtomically(output, new CorrelationJsonCodec().write(correlation));
+        return new PipelineStageResult(List.of(output.toString()),
+                correlation.warnings().stream().map(message -> issue("CORRELATION_WARNING", message, "CORRELATION")).toList(),
+                correlation.errors().stream().map(message -> issue("CORRELATION_FAILED", message, "CORRELATION")).toList());
+    }
+
+    private PipelineStageResult correlateDotnet(WorkspaceState state) {
+        correlation = nugetCorrelationService.correlate(report, dotnetGraphs, configuration.updateLevel());
         Path output = path(state, "correlations.json");
         files.writeAtomically(output, new CorrelationJsonCodec().write(correlation));
         return new PipelineStageResult(List.of(output.toString()),
@@ -276,6 +344,7 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
 
     private PipelineStageResult plan(WorkspaceState state) {
         if (isUpgradeAll()) return planUpgradeAll(state);
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return planDotnet(state);
         ensureReport(state);
         ensureTrees(state);
         ensureCorrelation(state);
@@ -300,6 +369,63 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         return new PipelineStageResult(List.of(output.toString()),
                 plan.warnings().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(),
                 plan.errors().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList());
+    }
+
+    private PipelineStageResult planDotnet(WorkspaceState state) {
+        ensureReport(state);
+        DotNetDiscoveryResult discoveredProjects = dotnetDiscovery.discover(
+                new DotNetDiscoveryRequest(repository(), configuration.projects()));
+        DotNetProjectParser parser = new DotNetProjectParser(files);
+        NuGetVersionRepositoryClient versions = new NuGetVersionRepositoryClient();
+        NuGetVersionRecommendationService recommender = new NuGetVersionRecommendationService();
+        DotNetPlanService planner = new DotNetPlanService();
+        String baseCommitSha = commitSha();
+        List<pl.sca.fix.core.plan.PlanItem> items = new ArrayList<>();
+        List<pl.sca.fix.core.plan.PlanIssue> warnings = new ArrayList<>();
+        Map<String, DotNetProjectModel> models = new LinkedHashMap<>();
+        for (DotNetProject project : discoveredProjects.projects()) {
+            models.put(project.projectPath().toString(), parser.parse(repository(), project.projectPath(), project.configurationFiles()));
+        }
+        for (var library : report.vulnerableLibraries()) {
+            if (!"nuget".equalsIgnoreCase(library.groupId())) continue;
+            NuGetVersionResult result = versions.findVersions(library.artifactId(), List.of(), Duration.ofSeconds(30));
+            for (NuGetProjectGraph graph : dotnetGraphs) {
+                boolean present = graph.graph().byPackage().getOrDefault(library.artifactId(), List.of()).stream()
+                        .anyMatch(occurrence -> occurrence.version().equals(library.version()));
+                if (!present) continue;
+                DotNetProjectModel model = models.get(graph.projectPath().toString());
+                if (model == null) continue;
+                DotNetPackageDeclaration declaration = model.packages().stream()
+                        .filter(packageDeclaration -> packageDeclaration.packageId().equalsIgnoreCase(library.artifactId())
+                                && library.version().equals(packageDeclaration.version()))
+                        .findFirst().orElse(null);
+                if (declaration == null) {
+                    warnings.add(planner.transitiveWarning(library.artifactId(), graph.projectId()));
+                    continue;
+                }
+                NuGetVersionRecommendation recommendation = recommender.recommend(declaration.version(), result.versions(),
+                        configuration.updateLevel(), declaration.targetFramework());
+                if (recommendation.targetVersion() == null) {
+                    warnings.add(new pl.sca.fix.core.plan.PlanIssue("NO_VERSION_RECOMMENDATION",
+                            "library=" + library.artifactId() + " currentVersion=" + declaration.version()));
+                    continue;
+                }
+                String finding = library.cve().isEmpty() ? library.artifactId() : library.cve().get(0);
+                String projectPath = repository().resolve(model.projectPath()).normalize().toString();
+                items.add(planner.plan(model, declaration, recommendation.targetVersion(), finding,
+                        files.sha256(Path.of(projectPath)), baseCommitSha));
+            }
+        }
+        items = new ArrayList<>(items.stream().collect(java.util.stream.Collectors.toMap(
+                item -> item.project().pomPath() + "|" + item.artifact().artifactId(), item -> item,
+                (left, right) -> left, LinkedHashMap::new)).values());
+        plan = new PlanDocument(1, "dotnet-" + state.workspaceId(), Instant.now(),
+                new pl.sca.fix.core.plan.PlanRepository(repository().toString(), commitSha()),
+                configuration.updateLevel(), items, warnings, List.of(), "PLANNED");
+        Path output = path(state, "plan.json");
+        files.writeAtomically(output, planCodec.write(plan));
+        return new PipelineStageResult(List.of(output.toString()),
+                warnings.stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(), List.of());
     }
 
     private boolean isUpgradeAll() {
@@ -414,6 +540,7 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         Path planPath = configuration.plan() == null ? path(state, "plan.json") : Path.of(configuration.plan());
         if (!Files.isRegularFile(planPath)) return failure("PLAN_NOT_FOUND", "Plan file not found: " + planPath);
         plan = planCodec.read(read(planPath));
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return applyDotnet(state);
         PlanApplyResult result = new pl.sca.fix.core.plan.PlanApplyService(files, git)
                 .apply(new PlanApplyRequest(plan, repository(), configuration.ignoreLocalChanges(), false, false,
                         configuration.disabledStrategies(), configuration.skipLibraries()));
@@ -437,6 +564,60 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
             }
         }
         return new PipelineStageResult(artifacts, List.of(), errors);
+    }
+
+    private PipelineStageResult applyDotnet(WorkspaceState state) {
+        List<pl.sca.fix.core.plan.PlanItem> updated = new ArrayList<>();
+        List<pl.sca.fix.core.plan.PlanApplyItemResult> results = new ArrayList<>();
+        List<pl.sca.fix.core.plan.PlanIssue> errors = new ArrayList<>();
+        DotNetProjectEditor editor = new DotNetProjectEditor(files);
+        for (var item : plan.items()) {
+            if (configuration.disabledStrategies().stream().anyMatch(value -> value.equalsIgnoreCase(item.strategy()))) {
+                updated.add(copyDotnetItem(item, "SKIPPED", null));
+                results.add(new pl.sca.fix.core.plan.PlanApplyItemResult(item.itemId(), "SKIPPED", false, "", "Strategy disabled: " + item.strategy()));
+                continue;
+            }
+            try {
+                Path source = repository().resolve(Path.of(requiredDetail(item, "sourceFile"))).normalize();
+                String property = item.details().get("propertyName");
+                DotNetChangeLocation location = new DotNetChangeLocation(Path.of(requiredDetail(item, "sourceFile")),
+                        requiredDetail(item, "sourceElement"), "null".equals(property) ? null : property, null);
+                editor.apply(new DotNetEditRequest(source, location, item.artifact().artifactId(),
+                        item.currentVersion(), item.targetVersion(), null));
+                updated.add(copyDotnetItem(item, "APPLIED", null));
+                results.add(new pl.sca.fix.core.plan.PlanApplyItemResult(item.itemId(), "APPLIED", true, "", null));
+            } catch (RuntimeException exception) {
+                String message = safeMessage(exception);
+                updated.add(copyDotnetItem(item, "FAILED", message));
+                results.add(new pl.sca.fix.core.plan.PlanApplyItemResult(item.itemId(), "FAILED", false, "", message));
+                errors.add(new pl.sca.fix.core.plan.PlanIssue("DOTNET_APPLY_FAILED", "itemId=" + item.itemId() + " " + message));
+            }
+        }
+        String status = errors.isEmpty() ? "APPLIED" : "FAILED";
+        plan = new PlanDocument(plan.schemaVersion(), plan.planId(), plan.createdAt(), plan.repository(), plan.updateLevel(),
+                updated, plan.warnings(), errors, status);
+        Path output = path(state, "plan.json");
+        files.writeAtomically(output, planCodec.write(plan));
+        var summary = new pl.sca.fix.core.plan.PlanApplySummary(plan.planId(), status, plan.items().size(),
+                (int) results.stream().filter(item -> "APPLIED".equals(item.status())).count(),
+                (int) results.stream().filter(item -> "FAILED".equals(item.status())).count(),
+                (int) results.stream().filter(item -> "SKIPPED".equals(item.status())).count(),
+                configuration.ignoreLocalChanges(), false, "", results, errors);
+        writeJson(path(state, "apply-summary.json"), summary);
+        return new PipelineStageResult(List.of(output.toString(), path(state, "apply-summary.json").toString()),
+                List.of(), errors.stream().map(item -> issue(item.reason(), item.message(), "APPLY")).toList());
+    }
+
+    private static String requiredDetail(pl.sca.fix.core.plan.PlanItem item, String key) {
+        String value = item.details().get(key);
+        if (value == null || value.isBlank()) throw new IllegalStateException("Missing PlanItem detail: " + key);
+        return value;
+    }
+
+    private static pl.sca.fix.core.plan.PlanItem copyDotnetItem(pl.sca.fix.core.plan.PlanItem item, String status, String error) {
+        return new pl.sca.fix.core.plan.PlanItem(item.itemId(), item.project(), item.artifact(), item.currentVersion(),
+                item.targetVersion(), item.strategy(), item.finding(), item.pomSha256(), item.baseCommitSha(), status,
+                item.warnings(), item.errors(), item.details(), error);
     }
 
     /** Refreshes Maven models after edits so follow-up planning sees the applied state. */
@@ -577,6 +758,9 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     }
 
     private Path generateOwaspReport(WorkspaceState state) {
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) {
+            return generateDotnetOwaspReport(state);
+        }
         ensureDiscovered();
         Path pom = aggregatePom();
         Path outputDirectory = workspace(state).resolve("reports").resolve("owasp");
@@ -599,6 +783,16 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         return request.outputFile();
     }
 
+    private Path generateDotnetOwaspReport(WorkspaceState state) {
+        Path repository = repository();
+        Path outputDirectory = workspace(state).resolve("reports").resolve("owasp");
+        String apiKey = configuration.nvdApiKey();
+        if (apiKey == null || apiKey.isBlank()) apiKey = System.getenv("NVD_API_KEY");
+        Path json = new DotNetOwaspReportGenerator(processes, isWindows()).generate(repository, outputDirectory, apiKey);
+        LOG.info("OWASP report generated workspaceId={} output={} status=COMPLETED", state.workspaceId(), json);
+        return json;
+    }
+
     private Path aggregatePom() {
         Path repositoryPom = repository().resolve("pom.xml").normalize();
         if (Files.isRegularFile(repositoryPom)) return repositoryPom;
@@ -609,7 +803,8 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
                         "No Maven POM available for OWASP report generation"));
     }
 
-    private String reportHint() {
+    String reportHint() {
+        if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return "dotnet";
         return configuration.reportSource() == null ? null : configuration.reportSource();
     }
 

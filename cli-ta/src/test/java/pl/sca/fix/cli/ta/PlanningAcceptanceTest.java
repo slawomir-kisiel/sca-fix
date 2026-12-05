@@ -41,6 +41,7 @@ class PlanningAcceptanceTest {
         Path repository = caseRoot.resolve("repository");
         Path workspaceRoot = caseRoot.resolve("workspaces");
         Path pomsRoot = caseRoot.resolve("poms");
+            Path mavenSettings = caseRoot.resolve("settings.xml");
         Path mavenRepository = Files.createTempDirectory("sca-fix-maven-repository-");
         List<Path> mavenRepositoryLinks = new java.util.ArrayList<>();
         String previousMavenRepository = System.getProperty("maven.repo.local");
@@ -48,7 +49,8 @@ class PlanningAcceptanceTest {
             copyTree(testCase.repository(), repository);
             prepareMavenRepository(mavenRepository, testCase.directory().resolve("maven-repository"),
                     mavenRepositoryLinks);
-            enforceOfflineMaven(repository, mavenRepository);
+            writeFixtureMavenSettings(mavenSettings);
+            enforceOfflineMaven(repository, mavenRepository, mavenSettings);
             initializeGit(repository);
             copyVersionCache(testCase.directory(), pomsRoot.resolveSibling("versions"));
             System.setProperty("maven.repo.local", mavenRepository.toAbsolutePath().toString());
@@ -99,7 +101,7 @@ class PlanningAcceptanceTest {
         run(repository, "git", "commit", "-m", "fixture");
     }
 
-    private static void enforceOfflineMaven(Path repository, Path mavenRepository) throws IOException {
+    private static void enforceOfflineMaven(Path repository, Path mavenRepository, Path mavenSettings) throws IOException {
         try (Stream<Path> stream = Files.walk(repository)) {
             for (Path pom : stream.filter(path -> path.getFileName().toString().equals("pom.xml")).toList()) {
                 Path config = pom.getParent().resolve(".mvn").resolve("maven.config");
@@ -114,9 +116,21 @@ class PlanningAcceptanceTest {
                 String repositoryOption = "-Dmaven.repo.local=" + repositoryPath;
                 if (!current.lines().anyMatch(line -> line.trim().startsWith("-Dmaven.repo.local=")))
                     current += repositoryOption + "\n";
+                String settingsOption = mavenSettings.toAbsolutePath().normalize().toString();
+                if (!current.lines().anyMatch(line -> line.trim().equals("-s")))
+                    current += "-s\n" + settingsOption + "\n";
                 Files.writeString(config, current);
             }
         }
+    }
+
+    private static void writeFixtureMavenSettings(Path target) throws IOException {
+        Path userSettings = Path.of(System.getProperty("user.home"), ".m2", "settings.xml");
+        String settings = Files.isRegularFile(userSettings) ? Files.readString(userSettings) : "<settings/>\n";
+        // Keep plugin repositories so offline Maven can validate locally cached plugins,
+        // but do not let host-specific artifact repositories leak into effective POMs.
+        settings = settings.replaceAll("(?s)<repositories>.*?</repositories>", "");
+        Files.writeString(target, settings);
     }
 
     private static void prepareMavenRepository(Path target, Path fixtureArtifacts, List<Path> links) throws IOException {

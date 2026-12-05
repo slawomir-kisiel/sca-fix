@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "dependencies": {
+    "net8.0": {
+      "Fixture.Direct": {
+        "type": "Direct",
+        "requested": "1.2.3",
+        "resolved": "1.2.3",
+        "contentHash": "fixture-direct"
+      }
+    }
+  }
+}

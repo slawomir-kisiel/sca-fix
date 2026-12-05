@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net8.0;net8.0-windows</TargetFrameworks>
+    <AssemblyName>Fixture.App</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Fixture.Direct" Version="1.2.3" />
+    <PackageReference Include="Fixture.Managed" />
+    <ProjectReference Include="..\Worker\Worker.csproj" />
+  </ItemGroup>
+</Project>

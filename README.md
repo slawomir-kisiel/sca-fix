@@ -1,13 +1,13 @@
 # SCA-fix-tool
 
-SCA-fix-tool analizuje podatne zależności w projektach Maven i przygotowuje kontrolowany plan zmian w plikach `pom.xml`. Łączy dane o podatnościach z raportu SCA z grafem zależności wygenerowanym przez Maven, ustala źródło wersji i proponuje odpowiednią aktualizację. Zmiany można najpierw przejrzeć, a ich zastosowanie uruchomić jawnie.
+SCA-fix-tool analizuje podatne zależności w projektach Maven i .NET oraz przygotowuje kontrolowany plan zmian w plikach źródłowych. Łączy dane o podatnościach z raportu SCA z grafem zależności, ustala źródło wersji i proponuje odpowiednią aktualizację. Zmiany można najpierw przejrzeć, a ich zastosowanie uruchomić jawnie.
 
 Narzędzie nie zastępuje skanera podatności. Raport OWASP Dependency-Check lub innego obsługiwanego źródła dostarcza informacji o podatnościach, a SCA-fix-tool odpowiada za analizę zależności i przygotowanie zmian.
 
 ## Wymagania
 
 - JDK 21 lub nowszy zgodny z ustawieniem projektu;
-- Maven 3.x;
+- Maven 3.x dla platformy Maven albo .NET SDK dla platformy .NET;
 - Git dostępny w `PATH`;
 - połączenie z repozytoriami Maven dla budowania i pobierania zależności.
 
@@ -15,7 +15,7 @@ Do testów akceptacyjnych CLI wymagane są również działające polecenia `git
 
 ## Moduły
 
-- **`core`** — logika domenowa i pipeline: workspace, analiza Maven/Git, raporty, korelacja podatności, planowanie oraz stosowanie planu.
+- **`core`** — logika domenowa i pipeline: workspace, analiza Maven/.NET/Git, raporty, korelacja podatności, planowanie oraz stosowanie planu.
 - **`cli`** — samodzielne narzędzie wiersza poleceń. Podręcznik z pełnym opisem komend, parametrów i przykładów znajduje się w [`cli/README.md`](cli/README.md).
 - **`maven-plugin`** — moduł adaptera Maven z deklaracjami celów `sca-fix:scan` i `sca-fix:apply`. Integracja celów z wykonaniem pipeline’u nie jest jeszcze skonfigurowana, więc moduł jest obecnie szkieletem i nie należy traktować go jako gotowego interfejsu do uruchamiania analizy.
 - **`cli-ta`** — testy akceptacyjne uruchamiające rzeczywisty CLI na fixture’ach z POM-ami, raportami i oczekiwanymi planami. Są domyślnie pomijane w standardowym buildzie.

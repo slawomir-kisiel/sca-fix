@@ -11,6 +11,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
+import pl.sca.fix.core.pipeline.BuildPlatform;
 
 class CliConfigurationParserTest {
     private final CliConfigurationParser parser = new CliConfigurationParser();
@@ -47,6 +48,26 @@ class CliConfigurationParserTest {
         assertEquals("R1d,S10m", result.versionInfoTtl());
         assertEquals(1, result.threads());
         assertEquals(CliResultMode.SUCCESS, result.resultMode());
+        assertEquals(BuildPlatform.MAVEN, result.platform());
+    }
+
+    @Test
+    void parsesDotnetPlatformFromCli() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--platform", "DOTNET");
+
+        assertEquals(BuildPlatform.DOTNET, result.platform());
+    }
+
+    @Test
+    void parsesPlatformFromConfigFile() throws Exception {
+        Path config = temp.resolve("dotnet.json");
+        Files.writeString(config, "{\"platform\":\"DOTNET\"}");
+
+        CliConfiguration result = parser.parse("override-review", "--repository", "checkout",
+                "--config", config.toString());
+
+        assertEquals(BuildPlatform.DOTNET, result.platform());
     }
 
     @Test

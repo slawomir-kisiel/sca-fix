@@ -54,6 +54,7 @@ public final class CliConfigurationPreview {
                 new String[]{"--projects <lista>", "Projekty groupId:artifactId albo '*', rozdzielone przecinkami."},
                 new String[]{"--workspace-root <ścieżka>", "Katalog workspace'ów (domyślnie target/scafix/workspaces)."},
                 new String[]{"--poms-root <ścieżka>", "Współdzielony cache POM-ów (domyślnie target/scafix/poms)."},
+                new String[]{"--platform MAVEN|DOTNET", "Platforma analizy (domyślnie MAVEN)."},
                 new String[]{"--ignore-local-changes", "Zezwala na pracę z lokalnymi zmianami; blokuje push."},
                 new String[]{"--result SUCCESS|UPGRADE", "Sposób mapowania wyniku na kod procesu (domyślnie SUCCESS)."},
                 new String[]{"--verbose", "Włącza szczegółowe komunikaty."},
@@ -154,6 +155,7 @@ public final class CliConfigurationPreview {
         System.out.println("  --projects <lista>         Projekty groupId:artifactId albo '*', rozdzielone przecinkami.");
         System.out.println("  --workspace-root <ścieżka> Katalog workspace'ów (domyślnie target/scafix/workspaces).");
         System.out.println("  --poms-root <ścieżka>      Współdzielony cache POM-ów (domyślnie target/scafix/poms).");
+        System.out.println("  --platform MAVEN|DOTNET    Platforma analizy (domyślnie MAVEN).");
         System.out.println("  --ignore-local-changes     Zezwala na pracę z lokalnymi zmianami; blokuje push.");
         System.out.println("  --result SUCCESS|UPGRADE  Sposób mapowania wyniku na kod procesu (domyślnie SUCCESS).");
         System.out.println("  --verbose                  Włącza szczegółowe komunikaty.");

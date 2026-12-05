@@ -3,10 +3,10 @@ package pl.sca.fix.core.report;
 import java.util.ArrayList;
 import java.util.List;
 
-final class VersionCompatibility {
+public final class VersionCompatibility {
     private VersionCompatibility() { }
 
-    static boolean matches(String reported, String resolved, UpdateLevel level) {
+    public static boolean matches(String reported, String resolved, UpdateLevel level) {
         if (reported == null || reported.isBlank()) return true;
         if (resolved == null || resolved.isBlank()) return false;
         if (level == null) level = UpdateLevel.MINOR;

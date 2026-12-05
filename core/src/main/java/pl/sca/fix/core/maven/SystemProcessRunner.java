@@ -85,6 +85,8 @@ public final class SystemProcessRunner implements ProcessRunnerPort {
     }
 
     private static String safeDisplayCommand(ProcessRequest request) {
-        return request.displayCommand().replaceAll("(?i)(-DnvdApiKey=)[^\\s]+", "$1***");
+        return request.displayCommand()
+                .replaceAll("(?i)(-DnvdApiKey=)[^\\s]+", "$1***")
+                .replaceAll("(?i)(--nvdApiKey\\s+)[^\\s]+", "$1***");
     }
 }

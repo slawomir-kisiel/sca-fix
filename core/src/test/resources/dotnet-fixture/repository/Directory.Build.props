@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <WarningsAsErrors>true</WarningsAsErrors>
+    <FixturePackageVersion>2.4.0</FixturePackageVersion>
+  </PropertyGroup>
+</Project>

@@ -53,7 +53,8 @@ public record PipelineConfiguration(
         String ossIndexServerId,
         String dependencyCheckVersion,
         String reportFormat,
-        String pushBranch) {
+        String pushBranch,
+        BuildPlatform platform) {
 
     @JsonCreator
     public PipelineConfiguration(@JsonProperty("schemaVersion") int schemaVersion,
@@ -96,7 +97,8 @@ public record PipelineConfiguration(
                                  @JsonProperty("ossIndexServerId") String ossIndexServerId,
                                  @JsonProperty("dependencyCheckVersion") String dependencyCheckVersion,
                                  @JsonProperty("reportFormat") String reportFormat,
-                                 @JsonProperty("pushBranch") String pushBranch) {
+                                 @JsonProperty("pushBranch") String pushBranch,
+                                 @JsonProperty("platform") BuildPlatform platform) {
         if (schemaVersion != 1) throw new IllegalArgumentException("Unsupported configuration schemaVersion: " + schemaVersion);
         this.schemaVersion = schemaVersion;
         this.repository = required(repository, "repository");
@@ -138,6 +140,7 @@ public record PipelineConfiguration(
                 ? "12.1.9" : dependencyCheckVersion.trim();
         this.reportFormat = reportFormat == null || reportFormat.isBlank() ? "json" : reportFormat.trim();
         this.pushBranch = pushBranch;
+        this.platform = platform == null ? BuildPlatform.MAVEN : platform;
         this.parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
                 ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
         this.upgradeAll = upgradeAll;
@@ -152,7 +155,7 @@ public record PipelineConfiguration(
                 List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
     }
 
     public static PipelineConfiguration from(PipelineRequest request) {
@@ -167,7 +170,7 @@ public record PipelineConfiguration(
                 request.reportSource(), request.reportInput(), request.reportOutput(), request.plan(),
                 request.ambiguousStrategy(), request.versionInfoTtl(), request.verbose(), request.threads(),
                 request.resultMode(), request.nvdApiKey(), request.nvdApiServerId(), request.ossIndexServerId(),
-                request.dependencyCheckVersion(), request.reportFormat(), request.pushBranch());
+                request.dependencyCheckVersion(), request.reportFormat(), request.pushBranch(), request.platform());
     }
 
     public PipelineRequest toRequest(String workspaceId, PipelineMode mode) {
@@ -178,7 +181,7 @@ public record PipelineConfiguration(
                 cveOverrideCustomUpdateLevels, updateLevelPatterns, cveOverrideUpdateLevelPatterns,
                 managedExternalProjects, reportSource, reportInput, reportOutput, plan, ambiguousStrategy,
                 versionInfoTtl, verbose, threads, resultMode, nvdApiKey, nvdApiServerId, ossIndexServerId,
-                dependencyCheckVersion, reportFormat, pushBranch);
+                dependencyCheckVersion, reportFormat, pushBranch, platform);
     }
 
     private static String required(String value, String field) {

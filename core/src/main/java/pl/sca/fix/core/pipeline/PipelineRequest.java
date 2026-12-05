@@ -26,7 +26,8 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                               String reportSource, String reportInput, String reportOutput, String plan,
                               String ambiguousStrategy, String versionInfoTtl, boolean verbose, int threads,
                               String resultMode, String nvdApiKey, String nvdApiServerId, String ossIndexServerId,
-                              String dependencyCheckVersion, String reportFormat, String pushBranch) {
+                              String dependencyCheckVersion, String reportFormat, String pushBranch,
+                              BuildPlatform platform) {
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
                            boolean overrideReview, boolean reportAvailable, boolean apply,
@@ -41,7 +42,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                 proxyPassword, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
                 parentPropertyOverrideStrategy, upgradeAll, List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
     }
 
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
@@ -53,7 +54,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                 List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
     }
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
@@ -67,7 +68,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                 UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
     }
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
@@ -82,7 +83,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                 ParentPropertyOverrideStrategy.PROJECT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
     }
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
@@ -98,7 +99,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                 parentPropertyOverrideStrategy, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
     }
     public PipelineRequest {
         if (mode == PipelineMode.CONTINUE && repository == null && workspaceRoot == null && pomsRoot == null) {
@@ -128,6 +129,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
         dependencyCheckVersion = dependencyCheckVersion == null || dependencyCheckVersion.isBlank()
                 ? "12.1.9" : dependencyCheckVersion.trim();
         reportFormat = reportFormat == null || reportFormat.isBlank() ? "json" : reportFormat.trim();
+        platform = platform == null ? BuildPlatform.MAVEN : platform;
         parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
                 ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
         updateLevel = updateLevel == null ? UpdateLevel.MINOR : updateLevel;

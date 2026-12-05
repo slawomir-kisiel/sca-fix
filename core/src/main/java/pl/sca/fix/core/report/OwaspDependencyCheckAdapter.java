@@ -15,6 +15,8 @@ public final class OwaspDependencyCheckAdapter implements ScanReportAdapter {
 
     @Override public boolean supports(JsonNode root, String hint) {
         if (hint != null && hint.equalsIgnoreCase("checkmarx")) return false;
+        if (hint != null && (hint.equalsIgnoreCase("dotnet") || hint.equalsIgnoreCase("nuget")))
+            return root.has("dependencies");
         return hint != null && (hint.equalsIgnoreCase("owasp") || hint.equalsIgnoreCase("dependency-check"))
                 || root.has("dependencies") && root.has("projectInfo");
     }
@@ -25,13 +27,15 @@ public final class OwaspDependencyCheckAdapter implements ScanReportAdapter {
         Map<String, LibraryBuilder> libraries = new LinkedHashMap<>();
         Map<String, CveBuilder> cves = new LinkedHashMap<>();
         List<String> warnings = new ArrayList<>();
+        boolean nuget = source.formatHint() != null && (source.formatHint().equalsIgnoreCase("dotnet")
+                || source.formatHint().equalsIgnoreCase("nuget"));
         for (JsonNode dependency : root.path("dependencies")) {
             JsonNode vulnerabilities = dependency.path("vulnerabilities");
             if (!vulnerabilities.isArray() || vulnerabilities.isEmpty()) continue;
-            String[] coordinate = coordinate(dependency);
+            String[] coordinate = coordinate(dependency, nuget);
             if (coordinate == null) {
                 String packageId = firstPackageId(dependency);
-                if (packageId != null && !packageId.startsWith("pkg:maven/")) {
+                if (packageId != null && !(nuget ? packageId.startsWith("pkg:nuget/") : packageId.startsWith("pkg:maven/"))) {
                     warnings.add("Non-Maven package ignored: " + packageId);
                 } else {
                     warnings.add("Maven coordinate not found for dependency: "
@@ -61,9 +65,11 @@ public final class OwaspDependencyCheckAdapter implements ScanReportAdapter {
                 cves.values().stream().map(CveBuilder::build).toList(), warnings, List.of());
     }
 
-    private static String[] coordinate(JsonNode dependency) {
+    private static String[] coordinate(JsonNode dependency, boolean nuget) {
         for (JsonNode packageNode : dependency.path("packages")) {
-            String[] coordinate = ReportMappingSupport.coordinateFromPurl(ReportMappingSupport.text(packageNode, "id"));
+            String purl = ReportMappingSupport.text(packageNode, "id");
+            String[] coordinate = nuget ? ReportMappingSupport.nugetCoordinateFromPurl(purl)
+                    : ReportMappingSupport.coordinateFromPurl(purl);
             if (coordinate != null) return coordinate;
         }
         String group = ReportMappingSupport.text(dependency, "groupId");

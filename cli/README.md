@@ -2,7 +2,7 @@
 
 ## NAZWA
 
-**sca-fix-cli** — analizuje repozytorium Maven i raport podatności, przygotowuje plan aktualizacji zależności oraz opcjonalnie stosuje go w repozytorium.
+**sca-fix-cli** — analizuje repozytoria Maven lub .NET i raport podatności, przygotowuje plan aktualizacji zależności oraz opcjonalnie stosuje go w repozytorium.
 
 ## SKŁADNIA
 
@@ -19,13 +19,13 @@ Opcje można podawać w postaci `--opcja wartość` albo `--opcja=wartość`. Li
 
 ## OPIS
 
-CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. `scan` wykrywa projekty Maven, analizuje zależności, wczytuje lub generuje raport, koreluje podatności i buduje plan. Zależnie od opcji może również sprawdzić override’y oraz zastosować plan. `override-review` wykonuje analizę Maven i przegląd override’ów bez raportu podatności. `apply` stosuje wcześniej zapisany plan albo plan z workspace.
+CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. `scan` wykrywa projekty, analizuje zależności, wczytuje lub generuje raport, koreluje podatności i buduje plan. Platforma jest wybierana przez `--platform`; brak parametru oznacza Maven. Dla .NET pipeline korzysta z plików `*.csproj`, `project.assets.json`, central package management i feedów NuGet. `override-review` pozostaje operacją Maven. `apply` stosuje wcześniej zapisany plan albo plan z workspace.
 
 Podczas planowania wersji CLI uwzględnia repozytoria Maven z effective POM-u projektu,
 który deklaruje zewnętrznego parenta, a także globalne repozytoria domyślne. Dzięki temu
 wersje parentów mogą być wyszukiwane również w prywatnych feedach zdefiniowanych w projekcie.
 
-Program wymaga Javy oraz dostępnych poleceń Git i Maven. Dla źródła raportu `owasp` wymagany jest dostęp sieciowy do repozytoriów Maven i usług używanych przez OWASP Dependency-Check.
+Program wymaga Javy oraz dostępnego polecenia Git. Platforma Maven wymaga także Maven; platforma .NET wymaga SDK `dotnet` do restore/build/test. Dla źródła raportu `owasp` wymagany jest dostęp sieciowy do odpowiednich feedów i usług używanych przez OWASP Dependency-Check.
 
 ## KOMENDY
 
@@ -49,6 +49,49 @@ sca-fix-cli upgrade --repository ./checkout --projects com.example:service --upd
 
 Stosuje istniejący plan. Wymaga dokładnie jednego źródła planu: `--plan` albo `--workspace`.
 
+### Platforma .NET
+
+Przykład skanu istniejącego checkoutu .NET z raportem OWASP Dependency-Check:
+
+```shell
+sca-fix-cli scan --platform DOTNET --repository ./eShop \
+  --report-source file --report-input ./dependency-check-report.json
+```
+
+Dla `--report-source owasp` CLI uruchamia lokalne polecenie `dependency-check`
+bezpośrednio na checkoutcie .NET. Generowane są raporty JSON i HTML, a do
+importu używany jest `reports/owasp/dependency-check-report.json` w workspace.
+Podczas skanowania wykluczane są katalogi `bin`, `obj`, `artifacts` i `.git`.
+Klucz NVD można przekazać przez `--nvd-api-key` albo zmienną środowiskową
+`NVD_API_KEY`.
+
+```shell
+sca-fix-cli scan --platform DOTNET --repository ./eShop \
+  --report-source owasp --nvd-api-key "$env:NVD_API_KEY"
+```
+
+Pipeline .NET:
+
+- uwzględnia wyłącznie śledzone pliki projektu i konfiguracji;
+- odczytuje bezpośrednie i tranzytywne pakiety z `obj/project.assets.json`;
+- rozpoznaje wersje w `PackageReference`, `Directory.Packages.props` i właściwościach MSBuild;
+- korzysta z NuGet V3 flat-container oraz zapisuje rekomendacje w planie;
+- wspiera źródła bezpośrednie i central package management jako odpowiednio `DIRECT_PACKAGE`,
+  `CENTRAL_PACKAGE` lub `MSBUILD_PROPERTY`.
+
+Wersje są wyszukiwane w feedach NuGet, a niedostępny feed jest czasowo blokowany po błędzie
+połączenia. W środowisku wymagającym prywatnego feedu należy skonfigurować dostęp SDK/NuGet
+oraz credential provider; CLI nie zapisuje haseł w workspace i nie zastępuje mechanizmu
+uwierzytelniania NuGet.
+
+Adapter NuGet nie planuje automatycznie rekordów `pkg:javascript`, rekordów opartych wyłącznie
+na CPE ani pakietów tranzytywnych bez jednoznacznego, edytowalnego źródła wersji. Takie przypadki
+pojawiają się jako warnings i nie blokują pozostałych pozycji.
+
+`packages.lock.json` jest wykorzystywany jako artefakt weryfikacyjny po restore. Aktualizacja
+lock file zależy od konfiguracji repozytorium i powinna być zatwierdzona razem z planem.
+Przed `apply` warto wykonać restore, a po zastosowaniu planu uruchomić restore, build i testy.
+
 ## OPCJE
 
 ### Opcje wspólne
@@ -64,6 +107,9 @@ Stosuje istniejący plan. Wymaga dokładnie jednego źródła planu: `--plan` al
 
 `--repository ŚCIEŻKA|URL`
 : Lokalny checkout Git albo adres repozytorium do użycia przez operację. Przy pracy na istniejącym checkoutcie podaj ścieżkę do jego katalogu.
+
+`--platform MAVEN|DOTNET`
+: Wybiera platformę analizowaną przez pipeline. `MAVEN` jest wartością domyślną i zachowuje dotychczasowe działanie. Wartość jest zapisywana w `config.json` workspace'u i może być ustawiona jako `platform` w pliku konfiguracyjnym.
 
 `--projects LISTA`
 : Projekty Maven do uwzględnienia, podane jako lista `groupId:artifactId`, oddzielona przecinkami. Domyślnie `*`, czyli wszystkie wykryte projekty.
