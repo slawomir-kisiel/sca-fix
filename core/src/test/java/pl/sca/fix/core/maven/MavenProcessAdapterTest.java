@@ -74,6 +74,8 @@ class MavenProcessAdapterTest {
         assertTrue(runner.lastRequest().command().contains(
                 "org.owasp:dependency-check-maven:12.1.9:aggregate"));
         assertTrue(runner.lastRequest().command().contains("-Dformat=json"));
+        assertTrue(runner.lastRequest().command().contains("-DmsbuildAnalyzerEnabled=false"));
+        assertTrue(runner.lastRequest().command().contains("-DassemblyAnalyzerEnabled=false"));
         assertTrue(runner.lastRequest().command().contains(
                 "-Dodc.outputDirectory=" + outputDirectory.toAbsolutePath().normalize()));
         assertTrue(runner.lastRequest().command().contains("-DnvdApiKey=secret-value"));

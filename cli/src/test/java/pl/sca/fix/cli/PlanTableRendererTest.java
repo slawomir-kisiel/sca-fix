@@ -44,6 +44,20 @@ class PlanTableRendererTest {
     }
 
     @Test
+    void rendersCommitPlanWithoutStatusColumn() {
+        String table = renderer.renderCommitPlan(List.of(new PlanTableRenderer.PlanRow(
+                "org.example:library", "1.2.3", "1.4.0", "service-a", "PROPERTY", "APPLIED")));
+
+        assertTrue(table.startsWith("Plan:\n"));
+        assertTrue(table.contains("| Dependency"));
+        assertTrue(table.contains("| Strategy"));
+        assertTrue(!table.contains("Status"));
+        assertTrue(!table.contains("APPLIED"));
+        assertTrue(java.util.Arrays.stream(table.split("\\R")).skip(1)
+                .allMatch(line -> line.length() == table.split("\\R")[1].length()));
+    }
+
+    @Test
     void wrapsWarningMessagesAtOneHundredCharacters() {
         WorkspaceState.Issue warning = new WorkspaceState.Issue(
                 "NO_VERSION_RECOMMENDATION",

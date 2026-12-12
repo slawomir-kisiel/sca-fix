@@ -40,7 +40,7 @@ public final class OverrideReviewPreview {
                 Path.of(options.getOrDefault("probe-output", "target/scafix/override-review")));
         PlanningOverrideReviewResult review = planner.reviewOverrides(projects, List.of(), Map.of(), repository,
                 options.get("commit-sha"), UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")),
-                UpdateLevelPatternRules.parse(patterns(options.get("cve-override-update-level-pattern"))));
+                UpdateLevelPatternRules.parse(patterns(options.get("cve-override-version-pattern"))));
         AutomaticPlanningResult result = planner.reviewOnly(review, repository, options.get("commit-sha"),
                 UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();

@@ -6,7 +6,7 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Ordered rules that define compatibility of complete Maven versions. */
+/** Ordered rules that filter candidates after the update level has been applied. */
 public final class UpdateLevelPatternRules {
     private final List<Rule> rules;
 

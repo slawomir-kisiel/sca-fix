@@ -145,8 +145,8 @@ class PlanApplyServiceTest {
                 <project>
                   <modelVersion>4.0.0</modelVersion>
                   <parent>
-                    <groupId>pl.ing.iwa.spring.boot</groupId>
-                    <artifactId>iwa-spring-boot-libs-parent</artifactId>
+                    <groupId>com.example.spring.boot</groupId>
+                    <artifactId>example-spring-boot-libs-parent</artifactId>
                     <version>1.0.0</version>
                   </parent>
                   <properties>
@@ -166,7 +166,7 @@ class PlanApplyServiceTest {
         assertEquals("APPLIED", result.plan().items().get(0).status());
         String updated = Files.readString(pom);
         assertTrue(updated.contains("<hibernate.version>7.4.17.Final</hibernate.version>"));
-        assertTrue(updated.contains("<artifactId>iwa-spring-boot-libs-parent</artifactId>"));
+        assertTrue(updated.contains("<artifactId>example-spring-boot-libs-parent</artifactId>"));
     }
 
     @Test

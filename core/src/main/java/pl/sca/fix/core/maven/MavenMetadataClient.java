@@ -16,6 +16,8 @@ import java.util.List;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.NodeList;
+import javax.xml.xpath.XPathConstants;
+import javax.xml.xpath.XPathFactory;
 import pl.sca.fix.core.port.PortException;
 import pl.sca.fix.core.port.VersionLookupRequest;
 import pl.sca.fix.core.port.VersionLookupResult;
@@ -91,9 +93,10 @@ public final class MavenMetadataClient implements VersionRepositoryClientPort {
             factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             factory.setXIncludeAware(false);
             factory.setExpandEntityReferences(false);
-            NodeList nodes = factory.newDocumentBuilder().parse(
-                    new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)))
-                    .getElementsByTagName("version");
+            var document = factory.newDocumentBuilder().parse(
+                    new java.io.ByteArrayInputStream(xml.getBytes(StandardCharsets.UTF_8)));
+            NodeList nodes = (NodeList) XPathFactory.newInstance().newXPath().evaluate(
+                    "/metadata/versioning/versions/version", document, XPathConstants.NODESET);
             List<String> versions = new ArrayList<>();
             for (int index = 0; index < nodes.getLength(); index++) {
                 String version = nodes.item(index).getTextContent().trim();

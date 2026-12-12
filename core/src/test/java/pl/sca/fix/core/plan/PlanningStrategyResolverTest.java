@@ -164,6 +164,26 @@ class PlanningStrategyResolverTest {
     }
 
     @Test
+    void cveOverrideUsesTheSelectedDeepestParentTarget() {
+        MatrixCase matrixCase = row("MGT6", VersionSource.SourceSection.DEPENDENCY_MANAGEMENT,
+                null, PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT, null,
+                PlanningStrategyContext.VersionSourceOwnership.UNKNOWN, null, deepest, false, false,
+                "CVE_OVERRIDE", "group/deep/pom.xml", 1, false);
+        PlanningStrategyContext base = context(matrixCase);
+        PlanningStrategyContext selected = new PlanningStrategyContext(base.repository(), base.projects(),
+                base.declarationOwnership(), base.propertyOwnership(), base.declarationProject(),
+                base.propertyProject(), base.matchingParentPropertyProject(), base.deepestCommonParentProject(),
+                base.matchingExternalParentProperty(), base.conflictingPropertyId(), base.shadowedPropertyValue(),
+                ParentPropertyOverrideStrategy.DEEPEST_PARENT, base.parentUpgrade());
+
+        StrategyDecision item = resolver.resolve(candidate(matrixCase.code(), matrixCase.section(), null), selected)
+                .decisions().get(0);
+
+        assertEquals(PlanningStrategy.CVE_OVERRIDE, item.strategy());
+        assertEquals(deepest.pomPath(), item.targetProject().pomPath());
+    }
+
+    @Test
     void prefersProvenExternalParentUpgradeAndUsesItsCompleteCoordinates() {
         MatrixCase matrixCase = row("external-parent-update", VersionSource.SourceSection.DEPENDENCY_MANAGEMENT,
                 null, PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT, null,

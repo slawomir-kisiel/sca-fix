@@ -46,23 +46,25 @@ public final class CliPipelineRunner {
         };
         boolean standaloneOverrideReview = configuration.command() == CliCommand.OVERRIDE_REVIEW;
         boolean apply = configuration.command() == CliCommand.APPLY || configuration.apply();
-        boolean upgradeAll = configuration.command() == CliCommand.UPGRADE || configuration.upgradeAll();
-        boolean reportAvailable = !upgradeAll && configuration.reportSource() != null;
+        boolean updateAll = configuration.updateAll();
+        boolean reportAvailable = configuration.reportSource() != null;
         PipelineRequest request = new PipelineRequest(configuration.workspaceId(),
                 Path.of(configuration.repository()), configuration.workspaceRoot(), configuration.pomsRoot(),
                 configuration.projects(), configuration.updateLevel(), mode,
                 configuration.overrideReview() || standaloneOverrideReview, reportAvailable, apply,
-                configuration.commit(), configuration.pushBranch() != null, configuration.ignoreLocalChanges(),
+                configuration.commit(), configuration.pushMode() != null, configuration.ignoreLocalChanges(),
                 configuration.proxyHost(), configuration.proxyPort(), configuration.proxyUsername(), configuration.proxyPassword(),
                 configuration.disabledStrategies(), configuration.skipLibraries(), configuration.cveOverrideUpdateLevel(),
-                configuration.parentPropertyOverrideStrategy(), upgradeAll, configuration.customUpdateLevels(),
+                configuration.parentPropertyOverrideStrategy(), updateAll, configuration.customUpdateLevels(),
                 configuration.cveOverrideCustomUpdateLevels(), configuration.updateLevelPatterns(),
                 configuration.cveOverrideUpdateLevelPatterns(), configuration.managedExternalProjects(),
                 configuration.reportSource(), configuration.reportInput(), configuration.reportOutput(), configuration.plan(),
                 configuration.ambiguousStrategy(), configuration.versionInfoTtl(), configuration.verbose(), configuration.threads(),
                 configuration.resultMode().name(), configuration.nvdApiKey(), configuration.nvdApiServerId(),
                 configuration.ossIndexServerId(), configuration.dependencyCheckVersion(), configuration.reportFormat(),
-                configuration.pushBranch(), configuration.platform());
+                configuration.pushBranch(), configuration.platform(), configuration.rejectPatterns(),
+                configuration.cveOverrideRejectPatterns(), configuration.branch(), configuration.pushMode(),
+                configuration.commitMessagePattern());
 
         LOG.info("Resolved CLI configuration {}", resolvedConfiguration(configuration));
         LOG.info("Starting CLI pipeline command={} mode={} workspaceId={}", configuration.command(), mode,
@@ -134,6 +136,8 @@ public final class CliPipelineRunner {
         values.put("ignoreLocalChanges", configuration.ignoreLocalChanges());
         values.put("commit", configuration.commit());
         values.put("pushBranch", configuration.pushBranch());
+        values.put("branch", configuration.branch());
+        values.put("push", configuration.pushMode());
         values.put("overrideReview", configuration.overrideReview());
         values.put("configFile", configuration.configFile());
         values.put("workspaceRoot", configuration.workspaceRoot());
@@ -145,7 +149,7 @@ public final class CliPipelineRunner {
         values.put("proxyPassword", mask(configuration.proxyPassword()));
         values.put("apply", configuration.apply());
         values.put("disabledStrategies", configuration.disabledStrategies());
-        values.put("skipLibraries", configuration.skipLibraries());
+        values.put("updateSkipLibraries", configuration.skipLibraries());
         values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());
         values.put("nvdApiKey", mask(configuration.nvdApiKey()));
         values.put("nvdApiServerId", configuration.nvdApiServerId());
@@ -155,12 +159,15 @@ public final class CliPipelineRunner {
         values.put("parentPropertyOverrideStrategy", configuration.parentPropertyOverrideStrategy());
         values.put("threads", configuration.threads());
         values.put("resultMode", configuration.resultMode());
-        values.put("upgradeAll", configuration.upgradeAll());
+        values.put("updateAll", configuration.updateAll());
         values.put("customUpdateLevels", configuration.customUpdateLevels());
         values.put("cveOverrideCustomUpdateLevels", configuration.cveOverrideCustomUpdateLevels());
-        values.put("updateLevelPatterns", configuration.updateLevelPatterns());
-        values.put("cveOverrideUpdateLevelPatterns", configuration.cveOverrideUpdateLevelPatterns());
+        values.put("versionPatterns", configuration.updateLevelPatterns());
+        values.put("cveOverrideVersionPatterns", configuration.cveOverrideUpdateLevelPatterns());
         values.put("managedExternalProjects", configuration.managedExternalProjects());
+        values.put("rejectPatterns", configuration.rejectPatterns());
+        values.put("cveOverrideRejectPatterns", configuration.cveOverrideRejectPatterns());
+        values.put("commitMessagePattern", configuration.commitMessagePattern());
         return values;
     }
 

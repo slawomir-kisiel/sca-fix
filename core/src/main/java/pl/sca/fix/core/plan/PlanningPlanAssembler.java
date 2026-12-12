@@ -46,8 +46,17 @@ public final class PlanningPlanAssembler {
             Set<String> currentVersions = group.stream().map(item -> String.valueOf(item.currentVersion()))
                     .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
             if (targets.size() > 1 || currentVersions.size() > 1) {
-                allErrors.add(new PlanIssue("PLAN_CHANGE_CONFLICT", "source=" + entry.getKey()
-                        + " currentVersions=" + currentVersions + " targetVersions=" + targets));
+                List<PlanItem> conflictingItems = new ArrayList<>();
+                for (StrategyDecision decision : group) {
+                    conflictingItems.add(toPlanItem(List.of(decision), root, commitSha));
+                }
+                String relatedItemIds = conflictingItems.stream().map(PlanItem::itemId)
+                        .collect(java.util.stream.Collectors.joining(","));
+                PlanIssue conflict = new PlanIssue("PLAN_CHANGE_CONFLICT", "source=" + entry.getKey()
+                        + " currentVersions=" + currentVersions + " targetVersions=" + targets
+                        + " relatedItemIds=" + relatedItemIds);
+                allErrors.add(conflict);
+                conflictingItems.forEach(item -> items.add(withErrors(item, List.of(conflict))));
                 continue;
             }
             items.add(toPlanItem(group, root, commitSha));
@@ -96,6 +105,12 @@ public final class PlanningPlanAssembler {
                 first.strategy().name(), finding, first.targetProject().effectivePom().metadata().hash(),
                 commitSha, "PLANNED", group.stream().flatMap(item -> item.warnings().stream()).distinct().toList(),
                 List.of(), details);
+    }
+
+    private static PlanItem withErrors(PlanItem item, List<PlanIssue> errors) {
+        return new PlanItem(item.itemId(), item.project(), item.artifact(), item.currentVersion(), item.targetVersion(),
+                item.strategy(), item.finding(), item.pomSha256(), item.baseCommitSha(), item.status(),
+                item.warnings(), errors, item.details(), item.errorMessage());
     }
 
     private static String physicalKey(StrategyDecision decision) {

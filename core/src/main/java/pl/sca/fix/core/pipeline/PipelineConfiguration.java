@@ -9,6 +9,7 @@ import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.ManagedExternalProjectRules;
+import pl.sca.fix.core.plan.RejectPatternRules;
 import pl.sca.fix.core.report.UpdateLevel;
 
 /** Effective, non-secret configuration persisted with a workspace. */
@@ -23,17 +24,17 @@ public record PipelineConfiguration(
         boolean reportAvailable,
         boolean apply,
         boolean commit,
-        boolean push,
+        String push,
         boolean ignoreLocalChanges,
         String proxyHost,
         Integer proxyPort,
         String proxyUsername,
         String proxyPassword,
         List<String> disabledStrategies,
-        List<String> skipLibraries,
+        @JsonProperty("updateSkipLibraries") List<String> skipLibraries,
         UpdateLevel cveOverrideUpdateLevel,
         ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-        boolean upgradeAll,
+        @JsonProperty("updateAll") boolean updateAll,
         List<String> customUpdateLevels,
         List<String> cveOverrideCustomUpdateLevels,
         List<String> updateLevelPatterns,
@@ -54,7 +55,11 @@ public record PipelineConfiguration(
         String dependencyCheckVersion,
         String reportFormat,
         String pushBranch,
-        BuildPlatform platform) {
+        BuildPlatform platform,
+        List<String> rejectPatterns,
+        List<String> cveOverrideRejectPatterns,
+        String branch,
+        String commitMessagePattern) {
 
     @JsonCreator
     public PipelineConfiguration(@JsonProperty("schemaVersion") int schemaVersion,
@@ -67,17 +72,17 @@ public record PipelineConfiguration(
                                  @JsonProperty("reportAvailable") boolean reportAvailable,
                                  @JsonProperty("apply") boolean apply,
                                  @JsonProperty("commit") boolean commit,
-                                 @JsonProperty("push") boolean push,
+                                 @JsonProperty("push") String push,
                                  @JsonProperty("ignoreLocalChanges") boolean ignoreLocalChanges,
                                  @JsonProperty("proxyHost") String proxyHost,
                                  @JsonProperty("proxyPort") Integer proxyPort,
                                  @JsonProperty("proxyUsername") String proxyUsername,
                                  @JsonProperty("proxyPassword") String proxyPassword,
                                  @JsonProperty("disabledStrategies") List<String> disabledStrategies,
-                                 @JsonProperty("skipLibraries") List<String> skipLibraries,
+                                 @JsonProperty("updateSkipLibraries") List<String> skipLibraries,
                                  @JsonProperty("cveOverrideUpdateLevel") UpdateLevel cveOverrideUpdateLevel,
                                  @JsonProperty("parentPropertyOverrideStrategy") ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-                                 @JsonProperty("upgradeAll") boolean upgradeAll,
+                                 @JsonProperty("updateAll") boolean updateAll,
                                  @JsonProperty("customUpdateLevels") List<String> customUpdateLevels,
                                  @JsonProperty("cveOverrideCustomUpdateLevels") List<String> cveOverrideCustomUpdateLevels,
                                  @JsonProperty("updateLevelPatterns") List<String> updateLevelPatterns,
@@ -98,7 +103,11 @@ public record PipelineConfiguration(
                                  @JsonProperty("dependencyCheckVersion") String dependencyCheckVersion,
                                  @JsonProperty("reportFormat") String reportFormat,
                                  @JsonProperty("pushBranch") String pushBranch,
-                                 @JsonProperty("platform") BuildPlatform platform) {
+                                 @JsonProperty("platform") BuildPlatform platform,
+                                 @JsonProperty("rejectPatterns") List<String> rejectPatterns,
+                                 @JsonProperty("cveOverrideRejectPatterns") List<String> cveOverrideRejectPatterns,
+                                 @JsonProperty("branch") String branch,
+                                 @JsonProperty("commitMessagePattern") String commitMessagePattern) {
         if (schemaVersion != 1) throw new IllegalArgumentException("Unsupported configuration schemaVersion: " + schemaVersion);
         this.schemaVersion = schemaVersion;
         this.repository = required(repository, "repository");
@@ -110,7 +119,7 @@ public record PipelineConfiguration(
         this.reportAvailable = reportAvailable;
         this.apply = apply;
         this.commit = commit;
-        this.push = push;
+        this.push = push == null || push.isBlank() ? null : push.trim().toLowerCase();
         this.ignoreLocalChanges = ignoreLocalChanges;
         this.proxyHost = proxyHost;
         this.proxyPort = proxyPort;
@@ -124,11 +133,13 @@ public record PipelineConfiguration(
         this.updateLevelPatterns = UpdateLevelPatternRules.parse(updateLevelPatterns).descriptors();
         this.cveOverrideUpdateLevelPatterns = UpdateLevelPatternRules.parse(cveOverrideUpdateLevelPatterns).descriptors();
         this.managedExternalProjects = ManagedExternalProjectRules.parse(managedExternalProjects).descriptors();
+        this.rejectPatterns = RejectPatternRules.parse(rejectPatterns).descriptors();
+        this.cveOverrideRejectPatterns = RejectPatternRules.parse(cveOverrideRejectPatterns).descriptors();
         this.reportSource = reportSource;
         this.reportInput = reportInput;
         this.reportOutput = reportOutput;
         this.plan = plan;
-        this.ambiguousStrategy = ambiguousStrategy == null || ambiguousStrategy.isBlank() ? "COMMON_SOURCE" : ambiguousStrategy.trim();
+        this.ambiguousStrategy = ambiguousStrategy == null || ambiguousStrategy.isBlank() ? "ALL" : ambiguousStrategy.trim();
         this.versionInfoTtl = versionInfoTtl == null || versionInfoTtl.isBlank() ? "R1d,S10m" : versionInfoTtl.trim();
         this.verbose = verbose;
         this.threads = threads < 1 ? 1 : threads;
@@ -142,8 +153,11 @@ public record PipelineConfiguration(
         this.pushBranch = pushBranch;
         this.platform = platform == null ? BuildPlatform.MAVEN : platform;
         this.parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
-                ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
-        this.upgradeAll = upgradeAll;
+                ? ParentPropertyOverrideStrategy.DEEPEST_PARENT : parentPropertyOverrideStrategy;
+        this.updateAll = updateAll;
+        this.branch = branch == null || branch.isBlank() ? null : branch.trim();
+        this.commitMessagePattern = commitMessagePattern == null || commitMessagePattern.isBlank()
+                ? null : commitMessagePattern;
     }
 
     public PipelineConfiguration(int schemaVersion, String repository, String workspaceRoot, String pomsRoot,
@@ -151,37 +165,40 @@ public record PipelineConfiguration(
                                  boolean reportAvailable, boolean apply, boolean commit, boolean push,
                                  boolean ignoreLocalChanges) {
         this(schemaVersion, repository, workspaceRoot, pomsRoot, projects, updateLevel, overrideReview,
-                reportAvailable, apply, commit, push, ignoreLocalChanges, null, null, null, null,
-                List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
+                reportAvailable, apply, commit, push ? "no-force" : null, ignoreLocalChanges, null, null, null, null,
+                List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_PARENT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
+                null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null);
     }
 
     public static PipelineConfiguration from(PipelineRequest request) {
         return new PipelineConfiguration(1, request.repository().toString(), request.workspaceRoot().toString(),
                 request.pomsRoot().toString(), request.projects(), request.updateLevel(), request.overrideReview(),
-                request.reportAvailable(), request.apply(), request.commit(), request.push(), request.ignoreLocalChanges(),
+                request.reportAvailable(), request.apply(), request.commit(), request.push() ? request.pushMode() : null, request.ignoreLocalChanges(),
                 request.proxyHost(), request.proxyPort(), request.proxyUsername(), request.proxyPassword(),
                 request.disabledStrategies(), request.skipLibraries(), request.cveOverrideUpdateLevel(),
-                request.parentPropertyOverrideStrategy(), request.upgradeAll(), request.customUpdateLevels(),
+                request.parentPropertyOverrideStrategy(), request.updateAll(), request.customUpdateLevels(),
                 request.cveOverrideCustomUpdateLevels(), request.updateLevelPatterns(),
                 request.cveOverrideUpdateLevelPatterns(), request.managedExternalProjects(),
                 request.reportSource(), request.reportInput(), request.reportOutput(), request.plan(),
                 request.ambiguousStrategy(), request.versionInfoTtl(), request.verbose(), request.threads(),
                 request.resultMode(), request.nvdApiKey(), request.nvdApiServerId(), request.ossIndexServerId(),
-                request.dependencyCheckVersion(), request.reportFormat(), request.pushBranch(), request.platform());
+                request.dependencyCheckVersion(), request.reportFormat(), request.pushBranch(), request.platform(),
+                request.rejectPatterns(), request.cveOverrideRejectPatterns(), request.branch(),
+                request.commitMessagePattern());
     }
 
     public PipelineRequest toRequest(String workspaceId, PipelineMode mode) {
         return new PipelineRequest(workspaceId, Path.of(repository), Path.of(workspaceRoot), Path.of(pomsRoot),
-                projects, updateLevel, mode, overrideReview, reportAvailable, apply, commit, push, ignoreLocalChanges,
+                projects, updateLevel, mode, overrideReview, reportAvailable, apply, commit, push != null, ignoreLocalChanges,
                 proxyHost, proxyPort, proxyUsername, proxyPassword, disabledStrategies, skipLibraries,
-                cveOverrideUpdateLevel, parentPropertyOverrideStrategy, upgradeAll, customUpdateLevels,
+                cveOverrideUpdateLevel, parentPropertyOverrideStrategy, updateAll, customUpdateLevels,
                 cveOverrideCustomUpdateLevels, updateLevelPatterns, cveOverrideUpdateLevelPatterns,
                 managedExternalProjects, reportSource, reportInput, reportOutput, plan, ambiguousStrategy,
                 versionInfoTtl, verbose, threads, resultMode, nvdApiKey, nvdApiServerId, ossIndexServerId,
-                dependencyCheckVersion, reportFormat, pushBranch, platform);
+                dependencyCheckVersion, reportFormat, pushBranch, platform, rejectPatterns,
+                cveOverrideRejectPatterns, branch, push, commitMessagePattern);
     }
 
     private static String required(String value, String field) {
@@ -189,4 +206,5 @@ public record PipelineConfiguration(
         if (value.isBlank()) throw new IllegalArgumentException(field + " must not be blank");
         return value;
     }
+
 }

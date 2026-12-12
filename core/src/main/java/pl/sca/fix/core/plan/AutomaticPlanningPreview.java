@@ -56,17 +56,17 @@ public final class AutomaticPlanningPreview {
         PlanningOverrideReviewResult review = hasFlag(args, "override-review")
                 ? planner.reviewOverrides(projects, List.of(), versions, repository, options.get("commit-sha"),
                         UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
-                        patterns(options.get("cve-override-update-level-pattern")))
+                        patterns(options.get("cve-override-version-pattern")))
                 : null;
         AutomaticPlanningResult result = planner.plan(report, correlation, projects, List.of(),
                 PlanningVersionCatalog.complete(versions),
                 repository, options.get("commit-sha"), updateLevel,
                 UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
-                AmbiguousStrategy.parse(options.getOrDefault("ambiguous-strategy", "COMMON_SOURCE")),
-                ParentPropertyOverrideStrategy.valueOf(options.getOrDefault("parent-property-override-strategy", "PROJECT")
+                AmbiguousStrategy.parse(options.getOrDefault("ambiguous-strategy", "ALL")),
+                ParentPropertyOverrideStrategy.valueOf(options.getOrDefault("parent-property-override-strategy", "DEEPEST_PARENT")
                         .toUpperCase()), hasFlag(args, "override-review"), review,
                     CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty(),
-                    patterns(options.get("update-level-pattern")), patterns(options.get("cve-override-update-level-pattern")));
+                    patterns(options.get("version-pattern")), patterns(options.get("cve-override-version-pattern")));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();
         Files.createDirectories(output.getParent());
         Files.write(output, new PlanDocumentJsonCodec().write(result.plan()));

@@ -80,7 +80,8 @@ public final class DotNetProjectDiscoveryService {
         List<Path> references = new ArrayList<>();
         NodeList nodes = project.getElementsByTagName("ProjectReference");
         for (int i = 0; i < nodes.getLength(); i++) {
-            String include = ((Element) nodes.item(i)).getAttribute("Include");
+            String include = ((Element) nodes.item(i)).getAttribute("Include")
+                    .replace('\\', '/');
             if (include.isBlank()) continue;
             Path resolved = projectPath.getParent() == null ? Path.of(include) : projectPath.getParent().resolve(include);
             references.add(resolved.normalize());

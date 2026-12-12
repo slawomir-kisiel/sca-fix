@@ -101,6 +101,5 @@ Opcje takie jak klucz NVD, filtrowanie projektów, kontynuowanie workspace’u, 
 ## Dokumentacja
 
 - [Podręcznik CLI](cli/README.md) — komendy, wszystkie opcje, konfiguracja JSON i przykłady.
-- [Macierz strategii planowania](strategies.md) — reguły wyboru strategii i przykłady POM-ów.
 - [Indeks fixture’ów planowania](cli-ta/src/test/resources/cases/strategies/README.md) — macierz przypadków akceptacyjnych i odnośniki do ich dokumentacji.
 - [Informacje o wydaniach](RELEASE_NOTES.md).

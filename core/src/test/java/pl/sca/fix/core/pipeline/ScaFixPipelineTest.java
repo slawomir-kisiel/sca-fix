@@ -141,7 +141,8 @@ class ScaFixPipelineTest {
                 UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.DOTNET);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.DOTNET,
+                List.of(), List.of());
 
         new ScaFixPipeline(store, (stage, state) -> PipelineStageResult.completed(), new FakeGit(), fixedClock())
                 .run(configured);

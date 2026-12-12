@@ -93,4 +93,4 @@ Cache wersji używany do deterministycznego wyboru celu:
 ## Przewidywany wynik
 
 - Plan nie zawiera pozycji aktualizacji.
-- Ostrzeżenie NO_UPDATE_AVAILABLE: property=library.version source=scafixfixture.external:parent-mgt9 affectedLibraries=[scafixfixture.other:other-library:1.2.0, scafixfixture.vulnerable:vulnerable-library:1.2.0]. Żadna z bibliotek nie ma nowszej wersji, więc plan nie zgłasza braku wspólnej bezpiecznej wersji.
+- Ostrzeżenie NO_COMMON_SAFE_VERSION: property=library.version source=scafixfixture.external:parent-mgt9 affectedLibraries=[scafixfixture.other:other-library:1.2.0, scafixfixture.vulnerable:vulnerable-library:1.2.0]. `vulnerable-library` ma nowszą wersję, ale `other-library` jej nie ma, więc nie istnieje wspólna bezpieczna wersja property.

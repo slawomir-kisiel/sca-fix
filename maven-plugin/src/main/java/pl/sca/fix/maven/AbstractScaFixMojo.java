@@ -1,7 +1,11 @@
 package pl.sca.fix.maven;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Path;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,12 +27,13 @@ import pl.sca.fix.core.workspace.WorkspaceState;
 abstract class AbstractScaFixMojo extends AbstractMojo {
     @Parameter(defaultValue = "${project.baseDir}", readonly = true, required = true)
     protected File projectBaseDir;
+    @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
+    protected File buildDirectory;
     @Parameter(property = "scaFix.repository") protected String repository;
     @Parameter(property = "scaFix.projects") protected String projects;
-    @Parameter(property = "scaFix.properties") protected String properties;
-    @Parameter(property = "scaFix.workspaceRoot", defaultValue = "${project.build.directory}/scafix/workspaces")
+    @Parameter(property = "scaFix.workspaceRoot")
     protected File workspaceRoot;
-    @Parameter(property = "scaFix.pomsRoot", defaultValue = "${project.build.directory}/scafix/poms")
+    @Parameter(property = "scaFix.pomsRoot")
     protected File pomsRoot;
     @Parameter(property = "scaFix.config") protected File configFile;
     @Parameter(property = "scaFix.workspace") protected String workspace;
@@ -38,41 +43,49 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
     @Parameter(property = "scaFix.reportSource") protected String reportSource;
     @Parameter(property = "scaFix.reportInput") protected File reportInput;
     @Parameter(property = "scaFix.reportOutput") protected File reportOutput;
-    @Parameter(property = "scaFix.updateLevel", defaultValue = "MINOR") protected String updateLevel;
-    @Parameter(property = "scaFix.cveOverrideUpdateLevel", defaultValue = "PATCH") protected String cveOverrideUpdateLevel;
+    @Parameter(property = "scaFix.updateLevel") protected String updateLevel;
+    @Parameter(property = "scaFix.cveOverrideUpdateLevel") protected String cveOverrideUpdateLevel;
     @Parameter(property = "scaFix.customUpdateLevels") protected String customUpdateLevels;
     @Parameter(property = "scaFix.cveOverrideCustomUpdateLevels") protected String cveOverrideCustomUpdateLevels;
-    @Parameter(property = "scaFix.updateLevelPatterns") protected String updateLevelPatterns;
-    @Parameter(property = "scaFix.cveOverrideUpdateLevelPatterns") protected String cveOverrideUpdateLevelPatterns;
+    @Parameter(property = "scaFix.versionPatterns") protected String updateLevelPatterns;
+    @Parameter(property = "scaFix.cveOverrideVersionPatterns") protected String cveOverrideUpdateLevelPatterns;
+    @Parameter(property = "scaFix.rejectPatterns") protected String rejectPatterns;
+    @Parameter(property = "scaFix.cveOverrideRejectPatterns") protected String cveOverrideRejectPatterns;
     @Parameter(property = "scaFix.managedExternalProjects") protected String managedExternalProjects;
-    @Parameter(property = "scaFix.ambiguousStrategy", defaultValue = "COMMON_SOURCE") protected String ambiguousStrategy;
-    @Parameter(property = "scaFix.versionInfoTtl", defaultValue = "R1d,S10m") protected String versionInfoTtl;
-    @Parameter(property = "scaFix.ignoreLocalChanges", defaultValue = "false") protected boolean ignoreLocalChanges;
-    @Parameter(property = "scaFix.apply", defaultValue = "false") protected boolean apply;
-    @Parameter(property = "scaFix.commit", defaultValue = "false") protected boolean commit;
-    @Parameter(property = "scaFix.push") protected String pushBranch;
-    @Parameter(property = "scaFix.overrideReview", defaultValue = "false") protected boolean overrideReview;
-    @Parameter(property = "scaFix.verbose", defaultValue = "false") protected boolean verbose;
+    @Parameter(property = "scaFix.ambiguousStrategy") protected String ambiguousStrategy;
+    @Parameter(property = "scaFix.versionInfoTtl") protected String versionInfoTtl;
+    @Parameter(property = "scaFix.ignoreLocalChanges") protected Boolean ignoreLocalChanges;
+    @Parameter(property = "scaFix.apply") protected Boolean apply;
+    @Parameter(property = "scaFix.commit") protected Boolean commit;
+    @Parameter(property = "scaFix.branch") protected String branch;
+    @Parameter(property = "scaFix.push") protected String pushMode;
+    @Parameter(property = "scaFix.commitMessagePattern") protected String commitMessagePattern;
+    @Parameter(property = "scaFix.overrideReview") protected Boolean overrideReview;
+    @Parameter(property = "scaFix.verbose") protected Boolean verbose;
     @Parameter(property = "scaFix.disableStrategy") protected String disableStrategy;
-    @Parameter(property = "scaFix.skip") protected String skip;
+    @Parameter(property = "scaFix.updateSkip") protected String updateSkip;
     @Parameter(property = "scaFix.proxyHost") protected String proxyHost;
     @Parameter(property = "scaFix.proxyPort") protected Integer proxyPort;
     @Parameter(property = "scaFix.proxyUsername") protected String proxyUsername;
     @Parameter(property = "scaFix.proxyPassword") protected String proxyPassword;
     @Parameter(property = "scaFix.nvdApiKey") protected String nvdApiKey;
-    @Parameter(property = "scaFix.nvdApiServerId", defaultValue = "nvd") protected String nvdApiServerId;
-    @Parameter(property = "scaFix.ossIndexServerId", defaultValue = "ossindex") protected String ossIndexServerId;
-    @Parameter(property = "scaFix.dependencyCheckVersion", defaultValue = "12.1.9") protected String dependencyCheckVersion;
-    @Parameter(property = "scaFix.reportFormat", defaultValue = "json") protected String reportFormat;
-    @Parameter(property = "scaFix.parentPropertyOverrideStrategy", defaultValue = "PROJECT")
+    @Parameter(property = "scaFix.nvdApiServerId") protected String nvdApiServerId;
+    @Parameter(property = "scaFix.ossIndexServerId") protected String ossIndexServerId;
+    @Parameter(property = "scaFix.dependencyCheckVersion") protected String dependencyCheckVersion;
+    @Parameter(property = "scaFix.reportFormat") protected String reportFormat;
+    @Parameter(property = "scaFix.parentPropertyOverrideStrategy")
     protected String parentPropertyOverrideStrategy;
-    @Parameter(property = "scaFix.threads", defaultValue = "1") protected int threads;
-    @Parameter(property = "scaFix.mode", defaultValue = "normal") protected String resultMode;
+    @Parameter(property = "scaFix.threads") protected Integer threads;
+    @Parameter(property = "scaFix.mode") protected String resultMode;
+    @Parameter(property = "scaFix.updateAll") protected Boolean updateAll;
+
+    private final ObjectMapper configMapper = new ObjectMapper();
 
     protected final void execute(String command) throws MojoExecutionException, MojoFailureException {
         MavenPluginMode policy;
         try {
-            policy = new MavenPluginConfigurationValidator().validateMode(resultMode);
+            policy = new MavenPluginConfigurationValidator().validateMode(
+                    resultMode == null || resultMode.isBlank() ? "normal" : resultMode);
         } catch (IllegalArgumentException exception) {
             throw new MojoExecutionException("SCA_FIX_INVALID_MODE: " + exception.getMessage(), exception);
         }
@@ -154,10 +167,13 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         List<String> args = new ArrayList<>();
         args.add(command);
         add(args, "--config", configFile);
-        add(args, "--repository", repository == null ? projectBaseDir : repository);
-        add(args, "--properties", properties == null || properties.isBlank() ? projects : properties);
-        add(args, "--workspace-root", workspaceRoot);
-        add(args, "--poms-root", pomsRoot);
+        if (repository != null) add(args, "--repository", repository);
+        else if (!configured("repository")) add(args, "--repository", projectBaseDir);
+        add(args, "--projects", projects);
+        if (workspaceRoot != null) add(args, "--workspace-root", workspaceRoot);
+        else if (!configured("workspace-root")) add(args, "--workspace-root", defaultWorkspaceRoot());
+        if (pomsRoot != null) add(args, "--poms-root", pomsRoot);
+        else if (!configured("poms-root")) add(args, "--poms-root", defaultPomsRoot());
         if (command.equalsIgnoreCase("scan")) {
             add(args, "--report-source", reportSource);
             add(args, "--report-input", reportInput);
@@ -173,25 +189,31 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         add(args, "--cve-override-update-level", cveOverrideUpdateLevel);
         add(args, "--custom-update-level", customUpdateLevels);
         add(args, "--cve-override-custom-update-level", cveOverrideCustomUpdateLevels);
-        add(args, "--update-level-pattern", updateLevelPatterns);
-        add(args, "--cve-override-update-level-pattern", cveOverrideUpdateLevelPatterns);
+        add(args, "--version-pattern", updateLevelPatterns);
+        add(args, "--cve-override-version-pattern", cveOverrideUpdateLevelPatterns);
+        add(args, "--reject-pattern", rejectPatterns);
+        add(args, "--cve-override-reject-pattern", cveOverrideRejectPatterns);
+        add(args, "--commit-message-pattern", commitMessagePattern);
         add(args, "--managed-external-projects", managedExternalProjects);
         add(args, "--ambiguous-strategy", ambiguousStrategy);
         add(args, "--version-info-ttl", versionInfoTtl);
         add(args, "--disable-strategy", disableStrategy);
-        add(args, "--skip", skip);
+        add(args, "--update-skip", updateSkip);
         add(args, "--proxy-host", proxyHost);
         add(args, "--proxy-port", proxyPort);
         add(args, "--proxy-username", proxyUsername);
         add(args, "--proxy-password", proxyPassword);
         add(args, "--parent-property-override-strategy", parentPropertyOverrideStrategy);
-        add(args, "--threads", threads > 0 ? Integer.toString(threads) : null);
-        if (ignoreLocalChanges) args.add("--ignore-local-changes");
-        if (commit) args.add("--commit");
-        add(args, "--push", pushBranch);
-        if (overrideReview && CliCommand.SCAN.name().equalsIgnoreCase(command)) args.add("--override-review");
-        if (apply && !command.equalsIgnoreCase("apply")) args.add("--apply");
-        if (verbose) args.add("--verbose");
+        add(args, "--threads", threads != null ? Integer.toString(threads) : null);
+        addBoolean(args, "--ignore-local-changes", ignoreLocalChanges);
+        addBoolean(args, "--commit", commit);
+        add(args, "--branch", branch);
+        if (pushMode != null && !pushMode.isBlank()) add(args, "--push", pushMode);
+        if (CliCommand.SCAN.name().equalsIgnoreCase(command))
+            addBoolean(args, "--override-review", overrideReview);
+        if (!command.equalsIgnoreCase("apply")) addBoolean(args, "--apply", apply);
+        addBoolean(args, "--verbose", verbose);
+        addBoolean(args, "--update-all", updateAll);
         if (continueWorkspace != null && !continueWorkspace.isBlank()) add(args, "--continue", continueWorkspace);
         if (restartWorkspace != null && !restartWorkspace.isBlank()) add(args, "--restart", restartWorkspace);
         if (command.equalsIgnoreCase("apply")) add(args, "--workspace", workspace);
@@ -204,6 +226,57 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         if (text.isBlank()) return;
         args.add(option);
         args.add(text);
+    }
+
+    private static void addBoolean(List<String> args, String option, Boolean value) {
+        if (value != null) args.add(option + "=" + value);
+    }
+
+    private File defaultWorkspaceRoot() {
+        return new File(buildDirectory == null ? new File(projectBaseDir, "target") : buildDirectory,
+                "scafix/workspaces");
+    }
+
+    private File defaultPomsRoot() {
+        return new File(buildDirectory == null ? new File(projectBaseDir, "target") : buildDirectory,
+                "scafix/poms");
+    }
+
+    /**
+     * Checks whether a lower-priority configuration already supplies a key.
+     * Maven-specific fallbacks must not be emitted as CLI arguments in that case.
+     */
+    private boolean configured(String key) {
+        if (containsKey(configFile, key)) return true;
+        String workspaceId = continueWorkspace != null ? continueWorkspace
+                : restartWorkspace != null ? restartWorkspace : workspace;
+        if (workspaceId == null || workspaceId.isBlank()) return false;
+        File root = workspaceRoot == null ? defaultWorkspaceRoot() : workspaceRoot;
+        return containsKey(root.toPath().resolve(workspaceId).resolve("config.json").toFile(), key);
+    }
+
+    private boolean containsKey(File file, String key) {
+        if (file == null || !file.isFile()) return false;
+        try {
+            JsonNode root = configMapper.readTree(Files.readString(file.toPath()));
+            if (root == null || !root.isObject()) return false;
+            if (key == null) return true;
+            return root.has(key) || root.has(camelCase(key));
+        } catch (IOException ignored) {
+            // The CLI parser remains responsible for reporting invalid config files.
+            return false;
+        }
+    }
+
+    private static String camelCase(String key) {
+        StringBuilder result = new StringBuilder();
+        boolean upper = false;
+        for (char character : key.toCharArray()) {
+            if (character == '-') { upper = true; continue; }
+            result.append(upper ? Character.toUpperCase(character) : character);
+            upper = false;
+        }
+        return result.toString();
     }
 
     private static String nonBlank(String value) { return value == null || value.isBlank() ? null : value; }
@@ -225,6 +298,8 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         values.put("ignoreLocalChanges", configuration.ignoreLocalChanges());
         values.put("commit", configuration.commit());
         values.put("pushBranch", configuration.pushBranch());
+        values.put("branch", configuration.branch());
+        values.put("push", configuration.pushMode());
         values.put("overrideReview", configuration.overrideReview());
         values.put("configFile", configuration.configFile());
         values.put("workspaceRoot", configuration.workspaceRoot());
@@ -236,7 +311,7 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         values.put("proxyPassword", mask(configuration.proxyPassword()));
         values.put("apply", configuration.apply());
         values.put("disabledStrategies", configuration.disabledStrategies());
-        values.put("skipLibraries", configuration.skipLibraries());
+        values.put("updateSkipLibraries", configuration.skipLibraries());
         values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());
         values.put("nvdApiKey", mask(configuration.nvdApiKey()));
         values.put("nvdApiServerId", configuration.nvdApiServerId());
@@ -246,12 +321,15 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         values.put("parentPropertyOverrideStrategy", configuration.parentPropertyOverrideStrategy());
         values.put("threads", configuration.threads());
         values.put("resultMode", configuration.resultMode());
-        values.put("upgradeAll", configuration.upgradeAll());
+        values.put("updateAll", configuration.updateAll());
         values.put("customUpdateLevels", configuration.customUpdateLevels());
         values.put("cveOverrideCustomUpdateLevels", configuration.cveOverrideCustomUpdateLevels());
-        values.put("updateLevelPatterns", configuration.updateLevelPatterns());
-        values.put("cveOverrideUpdateLevelPatterns", configuration.cveOverrideUpdateLevelPatterns());
+        values.put("versionPatterns", configuration.updateLevelPatterns());
+        values.put("cveOverrideVersionPatterns", configuration.cveOverrideUpdateLevelPatterns());
         values.put("managedExternalProjects", configuration.managedExternalProjects());
+        values.put("rejectPatterns", configuration.rejectPatterns());
+        values.put("cveOverrideRejectPatterns", configuration.cveOverrideRejectPatterns());
+        values.put("commitMessagePattern", configuration.commitMessagePattern());
         return values;
     }
 

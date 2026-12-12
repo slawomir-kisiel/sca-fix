@@ -9,6 +9,7 @@ import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.port.GitPort;
+import pl.sca.fix.core.port.GitPushMode;
 import pl.sca.fix.core.port.GitBranch;
 import pl.sca.fix.core.port.GitStatus;
 import pl.sca.fix.core.port.PortException;
@@ -127,8 +128,37 @@ public final class GitProcessAdapter implements GitPort, pl.sca.fix.core.port.Gi
 
     @Override
     public void push(Path repository, String branchName) {
+        push(repository, branchName, GitPushMode.NO_FORCE);
+    }
+
+    @Override
+    public void push(Path repository, String branchName, GitPushMode mode) {
         validateBranch(branchName);
-        run(repository, "push", "origin", branchName);
+        GitPushMode effective = mode == null ? GitPushMode.NO_FORCE : mode;
+        switch (effective) {
+            case NO_FORCE -> run(repository, "push", "origin", branchName);
+            case FORCE -> run(repository, "push", "--force", "origin", branchName);
+            case FORCE_WITH_LEASE -> run(repository, "push", "--force-with-lease", "origin", branchName);
+        }
+    }
+
+    @Override
+    public boolean localBranchExists(Path repository, String branchName) {
+        validateBranch(branchName);
+        try {
+            run(repository, "show-ref", "--verify", "--quiet", "refs/heads/" + branchName);
+            return true;
+        } catch (PortException exception) {
+            if (exception.kind() == PortException.Kind.PROCESS_FAILED) return false;
+            throw exception;
+        }
+    }
+
+    @Override
+    public void resetHard(Path repository, String commitSha) {
+        if (commitSha == null || commitSha.isBlank()) throw new PortException(PortException.Kind.INVALID_INPUT,
+                "Commit SHA must not be blank");
+        run(repository, "reset", "--hard", commitSha);
     }
 
     private ProcessResult run(Path repository, String... arguments) {

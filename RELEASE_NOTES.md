@@ -1,5 +1,152 @@
 # Informacje o wydaniach
 
+## 0.6.0 — 2026-12-12
+
+### Dodane funkcjonalności
+
+- Dodano planowanie aktualizacji wszystkich kwalifikujących się bezpośrednich
+  zależności, zewnętrznych parentów i importowanych BOM-ów przez
+  `scan --update-all`. Tryb może działać bez raportu podatności, a z raportem
+  wykonuje aktualizację ogólną przed zwykłym planowaniem CVE.
+- Dodano tymczasową walidację zmian `UPDATE_ALL` w sandboxie, bez modyfikowania
+  checkoutu podczas samego planowania. Przy `--apply` zmiany są wykonywane przed
+  pozostałymi elementami planu.
+- Dodano symulację aktualizacji bezpośrednich zależności oraz możliwość
+  ponownego planowania `CVE_OVERRIDE`, gdy podbicie bezpośredniej zależności nie
+  usuwa podatności.
+- Rozszerzono planowanie i walidację strategii parent-property o wybór
+  `DEEPEST_PARENT`, uwzględniający najgłębszego rodzica zarządzanego w bieżącym
+  repozytorium.
+- Ujednolicono mechanizm aktualizacji ogólnej pod nazwą `update`, pozostawiając
+  `updateAll` jako opcję konfiguracji oraz `UPDATE_ALL` jako oznaczenie pozycji
+  planu.
+- Dodano bezpieczne publikowanie zmian na wskazanym branchu przez parametr
+  `--branch` oraz `--push no-force|force|force-with-lease`. Tryb push automatycznie
+  włącza `apply` i `commit`, a branch roboczy jest tworzony od bieżącego brancha,
+  aktualizowany idempotentnie i po zakończeniu przywracany.
+- Dodano obsługę tych samych ustawień w Maven Pluginu przez `scaFix.branch` oraz
+  `scaFix.push`. W przypadku błędu pipeline próbuje wycofać zmiany i wrócić na
+  branch bazowy, a wybór trybu push jest przekazywany bez ujawniania danych
+  uwierzytelniających.
+
+### Zmiany CLI i Maven Plugin
+
+- Zmieniono parametr pomijania aktualizacji z `--skip` na `--update-skip`.
+  Obsługuje on wildcard `*` w `groupId`, `artifactId` i wersji. Trzeci element
+  bez wildcardu oznacza wersję dokładną, a np. `3.*` oznacza wersje zaczynające
+  się od `3.`. Odpowiednikiem w konfiguracji jest `updateSkipLibraries`, a w
+  Maven Pluginu `scaFix.updateSkip`; stara nazwa nie jest już obsługiwana.
+- Dodano parametr `--reject-pattern` oraz odpowiadającą mu konfigurację
+  `rejectPatterns`, pozwalające odrzucać wersje pasujące do wyrażeń regularnych
+  dla wskazanych współrzędnych biblioteki. Dodano również opcjonalny
+  `--cve-override-reject-pattern` (`cveOverrideRejectPatterns`) dla dodatkowych
+  reguł stosowanych przy strategii `CVE_OVERRIDE`.
+- Parametry listowe są teraz scalane zamiast nadpisywane: wartości z workspace,
+  pliku `--config` i CLI są łączone w tej kolejności, przycinane i deduplikowane.
+  Dotyczy to `--projects`, `--disable-strategy`, `--update-skip`, reguł poziomów
+  aktualizacji, patternów, reguł odrzucania oraz `--managed-external-projects`.
+  W Maven Pluginie analogiczne właściwości `scaFix.*` uzupełniają wartości z
+  konfiguracji. Jawne `--projects` zastępuje domyślny zakres `*`.
+- Commit tworzony po zastosowaniu planu zawiera tabelę zastosowanych aktualizacji
+  z kolumnami `Dependency`, `Current`, `Target`, `Project` i `Strategy`, bez
+  redundantnej kolumny statusu.
+- Dodano `--commit-message-pattern`, `commitMessagePattern` oraz
+  `scaFix.commitMessagePattern`. Wzorzec obsługuje informacje o czasie,
+  branchu, bazowym commicie oraz tabelę/listę zastosowanych pozycji planu.
+- Poprawiono działanie `--version-pattern` oraz
+  `--cve-override-version-pattern`: patterny są teraz wyłącznie filtrami
+  kandydatów po zastosowaniu właściwego poziomu aktualizacji. Nie zastępują
+  `--update-level`, `--custom-update-level` ani odpowiadających ustawień
+  `CVE_OVERRIDE`; nadal mogą dodatkowo wymagać zgodności kwalifikatora lub jego
+  fragmentu.
+- Zmieniono nazwy parametrów filtrów wersji na `--version-pattern` oraz
+  `--cve-override-version-pattern`. Odpowiadające klucze konfiguracji to
+  `versionPatterns` i `cveOverrideVersionPatterns`; poprzednie nazwy nie są już
+  obsługiwane.
+- Przy rekomendacji `CVE_OVERRIDE` stosowane są oba filtry wersji: wspólny
+  `--version-pattern` oraz dodatkowy `--cve-override-version-pattern`.
+
+- Usunięto osobną komendę CLI `update-all` oraz osobny Maven goal `update-all`.
+  Aktualizację ogólną uruchamia się przez `scan --update-all` albo:
+
+  ```bash
+  mvn sca-fix:scan -DscaFix.updateAll=true
+  ```
+
+- Rozszerzono parser konfiguracji, konfigurację workspace i pomoc CLI o obsługę
+  `updateAll`, w tym wznowienie działania przez `scan --continue`.
+- Zaktualizowano dokumentację CLI i Maven Plugin oraz usunięto nieaktualne
+  przykłady samodzielnego polecenia `update-all`.
+
+### Poprawione działanie
+
+- Uporządkowano obsługę niejednoznacznych wystąpień i zachowano analizę
+  wszystkich dopasowanych wystąpień przy strategii `ALL`.
+- Poprawiono grupowanie i deduplikację zmian współdzielonych properties oraz
+  obsługę źródeł wersji w planowaniu parentów i zależności bezpośrednich.
+- Zaktualizowano testy akceptacyjne CLI dla głębokiego parenta, wspólnego źródła
+  property oraz planowania `UPDATE_ALL`.
+
+### Testy
+
+- Zweryfikowano moduły `core`, `cli` i `maven-plugin`:
+  220 testów core, 62 testy CLI i 12 testów Maven Plugin zakończyły się
+  pomyślnie.
+
+## 0.5.0 — 2026-12-05
+
+### Dodane funkcjonalności
+
+- Dodano obsługę platformy .NET jako drugiego środowiska pipeline'u CLI.
+- Dodano discovery projektów na podstawie plików `*.csproj`, konfiguracji
+  MSBuild oraz centralnego zarządzania pakietami przez `Directory.Packages.props`.
+- Dodano parser `project.assets.json` i graf zależności NuGet, korelację raportu
+  OWASP z pakietami NuGet oraz klienta NuGet V3 z cache'em wersji.
+- Dodano rekomendowanie wersji NuGet zgodnie z poziomem `MAJOR`, `MINOR` i
+  `PATCH`, edycję `csproj`/props oraz strategie lokalizacji zmiany.
+- Dodano restore po zastosowaniu zmian, obsługę lock file oraz walidację
+  restore/build/test dla projektów .NET.
+- Dodano generowanie raportu OWASP Dependency-Check dla .NET z wykluczeniem
+  katalogów `bin`, `obj`, `artifacts` i `.git` oraz obsługę raportów JSON/HTML.
+- Dodano dokumentację `README.Net.md`, koncepcję wsparcia .NET, fixture'y oraz
+  test akceptacyjny projektu eShop.
+
+### Poprawione działanie
+
+- Pipeline, model raportu i mechanizmy planowania zostały rozszerzone tak, aby
+  platforma .NET korzystała ze wspólnego kontraktu CLI/core, przy zachowaniu
+  dotychczasowego przepływu Maven.
+- Poprawiono obsługę wyboru projektów i zakresu analizy dla wieloprojektowych
+  repozytoriów .NET.
+- Uzupełniono weryfikację zmian o kontrolę wyniku restore oraz blokowanie zmian,
+  których nie można potwierdzić po aktualizacji.
+
+### Testy
+
+- Dodano testy jednostkowe discovery, parsera projektów, ewaluacji MSBuild,
+  grafu NuGet, klienta wersji, korelacji, rekomendacji, edytora i walidacji.
+- Dodano lokalne fixture'y NuGet oraz test akceptacyjny dla scenariusza eShop.
+
+## 0.4.3 — 2026-12-04
+
+### Poprawione działanie
+
+- Poprawiono wykrywanie konfliktu współdzielonego property: konflikt jest
+  zgłaszany na podstawie różnych `versionLocation`, a nie tylko dlatego, że ta
+  sama property występuje przy różnych artefaktach.
+- Uporządkowano obsługę źródeł wersji oraz kontekstu projektu przy planowaniu
+  parentów zewnętrznych, w tym przypadki `UPGRADE_EXT_PARENT`.
+- Poprawiono konfigurację CLI i Maven Pluginu: zapis oraz odczyt konfiguracji,
+  prezentację rozstrzygniętych parametrów i logowanie bez ujawniania sekretów.
+- Rozszerzono indeksowanie kontekstu wersji, aby ograniczyć wielokrotne
+  przetwarzanie tych samych bibliotek i poprawić deduplikację planu.
+
+### Testy i dokumentacja
+
+- Dodano regresyjne fixture'y dla wspólnego źródła property, konfliktów źródeł
+  wersji oraz zewnętrznego parenta.
+- Uzupełniono dokumentację CLI i opis scenariuszy akceptacyjnych.
+
 ## 0.4.0 — 2026-12-03
 
 ### Dodane funkcjonalności

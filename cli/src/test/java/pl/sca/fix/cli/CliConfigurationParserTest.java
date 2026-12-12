@@ -19,20 +19,22 @@ class CliConfigurationParserTest {
     @TempDir Path temp;
 
     @Test
-    void parsesIndependentUpgradeCommandWithoutAReport() {
-        CliConfiguration result = parser.parse("upgrade", "--repository", temp.toString(), "--properties", "com.test:a",
-                "--update-level", "PATCH");
-        assertEquals(CliCommand.UPGRADE, result.command());
-        assertEquals(java.util.List.of("com.test:a"), result.projects());
-        assertEquals("PATCH", result.updateLevel().name());
-        assertEquals(null, result.reportSource());
+    void rejectsStandaloneUpdateAllCommand() {
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("update-all", "--repository", temp.toString()));
+
+        assertEquals("UNKNOWN_COMMAND", exception.code());
     }
 
     @Test
-    void rejectsReportOptionsForUpgrade() {
+    void defaultsAmbiguousStrategyToAllAndRejectsRemovedValues() {
+        CliConfiguration result = parser.parse("scan", "--repository", temp.toString(), "--update-all");
+        assertEquals("ALL", result.ambiguousStrategy());
+
         CliConfigException exception = assertThrows(CliConfigException.class,
-                () -> parser.parse("upgrade", "--repository", temp.toString(), "--report-source", "owasp"));
-        assertEquals("REPORT_NOT_ALLOWED", exception.code());
+                () -> parser.parse("scan", "--repository", temp.toString(), "--update-all",
+                        "--ambiguous-strategy", "SHALLOWEST"));
+        assertEquals("INVALID_VALUE", exception.code());
     }
 
     @Test
@@ -49,6 +51,13 @@ class CliConfigurationParserTest {
         assertEquals(1, result.threads());
         assertEquals(CliResultMode.SUCCESS, result.resultMode());
         assertEquals(BuildPlatform.MAVEN, result.platform());
+    }
+
+    @Test
+    void defaultsRepositoryToCurrentDirectory() {
+        CliConfiguration result = parser.parse("scan", "--report-source", "file", "--report-input", "report.json");
+
+        assertEquals(".", result.repository());
     }
 
     @Test
@@ -72,7 +81,7 @@ class CliConfigurationParserTest {
 
     @Test
     void parsesResultModesAndRejectsInvalidValues() {
-        CliConfiguration upgrade = parser.parse("upgrade", "--repository", "checkout", "--result", "upgrade");
+        CliConfiguration upgrade = parser.parse("scan", "--repository", "checkout", "--update-all", "--result", "upgrade");
         CliConfiguration scan = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json", "--result=SUCCESS");
         assertEquals(CliResultMode.UPGRADE, upgrade.resultMode());
@@ -141,6 +150,93 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void mergesListValuesFromWorkspaceConfigFileAndCli() throws Exception {
+        Path root = temp.resolve("workspaces-lists");
+        Path workspace = root.resolve("ws-lists");
+        Files.createDirectories(workspace);
+        Files.writeString(workspace.resolve("config.json"), """
+                {
+                  "projects": ["com.example:workspace", "com.example:shared"],
+                  "customUpdateLevels": ["org.example:one:PATCH"],
+                  "managedExternalProjects": ["org.example:parent"]
+                }
+                """);
+        Path config = temp.resolve("lists.json");
+        Files.writeString(config, """
+                {
+                  "projects": ["com.example:config", "com.example:shared"],
+                  "customUpdateLevels": ["org.example:two:MINOR"],
+                  "managedExternalProjects": ["org.example:platform"]
+                }
+                """);
+
+        CliConfiguration result = parser.parse("scan", "--continue", "ws-lists",
+                "--workspace-root", root.toString(), "--config", config.toString(),
+                "--update-all",
+                "--projects", "com.example:cli, com.example:config",
+                "--custom-update-level", "org.example:three:MAJOR, org.example:two:MINOR",
+                "--managed-external-projects", "org.example:cli-parent,org.example:parent");
+
+        assertEquals(List.of("com.example:workspace", "com.example:shared", "com.example:config", "com.example:cli"),
+                result.projects());
+        assertEquals(List.of("org.example:one:PATCH", "org.example:two:MINOR", "org.example:three:MAJOR"),
+                result.customUpdateLevels());
+        assertEquals(List.of("org.example:parent", "org.example:platform", "org.example:cli-parent"),
+                result.managedExternalProjects());
+    }
+
+    @Test
+    void replacesDefaultAllProjectsWhenExplicitProjectsAreProvided() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--update-all",
+                "--projects", "com.example:service");
+
+        assertEquals(List.of("com.example:service"), result.projects());
+    }
+
+    @Test
+    void mergesRepeatedCliListOptionsAndTrimsDuplicates() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--update-all",
+                "--reject-pattern", " *:*:alpha, ,*:*:beta ",
+                "--reject-pattern", "*:*:alpha,*:*:gamma");
+
+        assertEquals(List.of("*:*:alpha", "*:*:beta", "*:*:gamma"), result.rejectPatterns());
+    }
+
+    @Test
+    void mergesAllListOptionFamiliesFromConfigAndCli() throws Exception {
+        Path config = temp.resolve("all-lists.json");
+        Files.writeString(config, """
+                {
+                  "disableStrategy": ["CVE_OVERRIDE"],
+                  "updateSkipLibraries": ["org.example:skip"],
+                  "cveOverrideCustomUpdateLevels": ["org.example:override:PATCH"],
+                  "versionPatterns": ["org.example:one:.*"],
+                  "cveOverrideVersionPatterns": ["org.example:two:.*"],
+                  "rejectPatterns": ["*:*:alpha"],
+                  "cveOverrideRejectPatterns": ["*:*:beta"]
+                }
+                """);
+
+        CliConfiguration result = parser.parse("apply", "--repository", "checkout", "--plan", "plan.json",
+                "--config", config.toString(), "--disable-strategy", "DIRECT_DEPENDENCY",
+                "--update-skip", "org.example:skip,org.example:other",
+                "--cve-override-custom-update-level", "org.example:second:MINOR",
+                "--version-pattern", "org.example:two:.*",
+                "--cve-override-version-pattern", "org.example:three:.*",
+                "--reject-pattern", "*:*:beta", "--cve-override-reject-pattern", "*:*:gamma");
+
+        assertEquals(List.of("CVE_OVERRIDE", "DIRECT_DEPENDENCY"), result.disabledStrategies());
+        assertEquals(List.of("org.example:skip", "org.example:other"), result.skipLibraries());
+        assertEquals(List.of("org.example:override:PATCH", "org.example:second:MINOR"),
+                result.cveOverrideCustomUpdateLevels());
+        assertEquals(List.of("org.example:one:.*", "org.example:two:.*"), result.updateLevelPatterns());
+        assertEquals(List.of("org.example:two:.*", "org.example:three:.*"),
+                result.cveOverrideUpdateLevelPatterns());
+        assertEquals(List.of("*:*:alpha", "*:*:beta"), result.rejectPatterns());
+        assertEquals(List.of("*:*:beta", "*:*:gamma"), result.cveOverrideRejectPatterns());
+    }
+
+    @Test
     void resolvesCveOverrideLevelWithItsDedicatedPrecedence() throws Exception {
         Path root = temp.resolve("workspaces");
         Path workspace = root.resolve("ws-cve");
@@ -173,13 +269,13 @@ class CliConfigurationParserTest {
     }
 
     @Test
-    void parsesParentPropertyOverrideStrategyAndDefaultsToProject() {
+    void parsesParentPropertyOverrideStrategyAndDefaultsToDeepestCommonParent() {
         CliConfiguration defaults = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json");
         CliConfiguration configured = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json", "--parent-property-override-strategy", "DEEPEST_COMMON_PARENT");
 
-        assertEquals(ParentPropertyOverrideStrategy.PROJECT, defaults.parentPropertyOverrideStrategy());
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT, defaults.parentPropertyOverrideStrategy());
         assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT,
                 configured.parentPropertyOverrideStrategy());
         CliConfigException invalid = assertThrows(CliConfigException.class,
@@ -234,6 +330,22 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void pushModeSelectsCurrentOrExplicitBranchAndImpliesApplyAndCommit() {
+        CliConfiguration current = parser.parse("scan", "--repository", "checkout",
+                "--report-source", "file", "--report-input", "report.json", "--push", "force-with-lease");
+        assertEquals("force-with-lease", current.pushMode());
+        assertEquals(null, current.branch());
+        assertTrue(current.apply());
+        assertTrue(current.commit());
+
+        CliConfiguration target = parser.parse("scan", "--repository", "checkout",
+                "--report-source", "file", "--report-input", "report.json",
+                "--branch", "security-fixes", "--push", "no-force");
+        assertEquals("security-fixes", target.branch());
+        assertEquals("no-force", target.pushMode());
+    }
+
+    @Test
     void acceptsDisabledStrategiesOnlyForApply() {
         CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json", "--apply", "--disable-strategy", "cve_override,direct_dependency");
@@ -248,7 +360,7 @@ class CliConfigurationParserTest {
     @Test
     void parsesSkipLibraryDescriptors() {
         CliConfiguration result = parser.parse("apply", "--plan", "plan.json", "--repository", "checkout",
-                "--skip", "com.google.guava,org.apache:collections4,org.wso2:test-unit:3.");
+                "--update-skip", "com.google.guava,org.apache:collections4,org.wso2:test-unit:3.");
 
         assertEquals(java.util.List.of("com.google.guava", "org.apache:collections4", "org.wso2:test-unit:3."),
                 result.skipLibraries());
@@ -283,9 +395,9 @@ class CliConfigurationParserTest {
     @Test
     void parsesUpdateLevelPatternsFromCli() {
         CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
-                "--report-input", "report.json", "--update-level-pattern",
+                "--report-input", "report.json", "--version-pattern",
                 "org.example:library:.*-line-(\\d+)-.*",
-                "--cve-override-update-level-pattern", "org.example:*:.*-line-(\\d+)-.*");
+                "--cve-override-version-pattern", "org.example:*:.*-line-(\\d+)-.*");
 
         assertEquals(java.util.List.of("org.example:library:.*-line-(\\d+)-.*"),
                 result.updateLevelPatterns());
@@ -294,10 +406,27 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void parsesRejectPatternsFromCliAndCamelCaseConfig() throws Exception {
+        CliConfiguration cli = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--reject-pattern", "*:*:(?i)(alpha|beta|snapshot)",
+                "--cve-override-reject-pattern", "org.example:*:(?i)rc");
+        assertEquals(List.of("*:*:(?i)(alpha|beta|snapshot)"), cli.rejectPatterns());
+        assertEquals(List.of("org.example:*:(?i)rc"), cli.cveOverrideRejectPatterns());
+
+        Path config = temp.resolve("reject-patterns.json");
+        Files.writeString(config, "{\"rejectPatterns\":[\"org.example:*:(?i)snapshot\"],"
+                + "\"cveOverrideRejectPatterns\":[\"org.example:*:(?i)rc\"]}");
+        CliConfiguration configured = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
+                "--report-input", "report.json", "--config", config.toString());
+        assertEquals(List.of("org.example:*:(?i)snapshot"), configured.rejectPatterns());
+        assertEquals(List.of("org.example:*:(?i)rc"), configured.cveOverrideRejectPatterns());
+    }
+
+    @Test
     void rejectsMalformedUpdateLevelPattern() {
         CliConfigException exception = assertThrows(CliConfigException.class,
                 () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
-                        "--report-input", "report.json", "--update-level-pattern", "org.example:library:["));
+                        "--report-input", "report.json", "--version-pattern", "org.example:library:["));
         assertEquals("INVALID_VALUE", exception.code());
     }
 
@@ -325,8 +454,15 @@ class CliConfigurationParserTest {
     @Test
     void rejectsMalformedSkipLibraryDescriptor() {
         CliConfigException exception = assertThrows(CliConfigException.class,
-                () -> parser.parse("apply", "--plan", "plan.json", "--repository", "checkout", "--skip", "org:a:b:c"));
+                () -> parser.parse("apply", "--plan", "plan.json", "--repository", "checkout", "--update-skip", "org:a:b:c"));
         assertEquals("INVALID_VALUE", exception.code());
+    }
+
+    @Test
+    void rejectsRemovedSkipOptionWithoutCompatibilityFallback() {
+        CliConfigException exception = assertThrows(CliConfigException.class,
+                () -> parser.parse("apply", "--plan", "plan.json", "--repository", "checkout", "--skip", "org.example:*"));
+        assertEquals("UNKNOWN_ARGUMENT", exception.code());
     }
 
     @Test
@@ -351,19 +487,27 @@ class CliConfigurationParserTest {
         Files.writeString(workspace.resolve("config.json"), "{\"repository\":\"checkout\","
                 + "\"workspaceRoot\":\"" + root.toString().replace("\\", "\\\\") + "\","
                 + "\"pomsRoot\":\"poms\",\"projects\":[\"*\"],\"updateLevel\":\"MINOR\","
-                + "\"reportAvailable\":false,\"upgradeAll\":true}");
+                + "\"reportAvailable\":false,\"updateAll\":true}");
 
         CliConfiguration result = parser.parse("scan", "--continue", "ws-upgrade", "--workspace-root", root.toString());
 
         assertEquals(CliCommand.SCAN, result.command());
         assertEquals(ScanMode.CONTINUE, result.scanMode());
-        assertTrue(result.upgradeAll());
+        assertTrue(result.updateAll());
+        assertEquals(null, result.reportSource());
+    }
+
+    @Test
+    void scanUpdateAllDoesNotRequireReport() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--update-all");
+
+        assertTrue(result.updateAll());
         assertEquals(null, result.reportSource());
     }
 
     @Test
     void doesNotExposeInternalUpgradeAllFlagAsCliOption() {
-        for (String option : java.util.List.of("--upgradeAll", "--upgrade-all")) {
+        for (String option : java.util.List.of("--updateAll", "--upgradeAll", "--upgrade-all")) {
             CliConfigException exception = assertThrows(CliConfigException.class,
                     () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                             "--report-input", "report.json", option));
@@ -413,7 +557,7 @@ class CliConfigurationParserTest {
                   "reportSource": "file",
                   "reportInput": "stored-report.json",
                   "reportOutput": "canonical.json",
-                  "ambiguousStrategy": "SHALLOWEST",
+                  "ambiguousStrategy": "ALL",
                   "versionInfoTtl": "R2d,S20m",
                   "threads": 5,
                   "resultMode": "UPGRADE",
@@ -428,7 +572,7 @@ class CliConfigurationParserTest {
         CliConfiguration result = parser.parse("scan", "--continue", "complete",
                 "--workspace-root", root.toString());
 
-        assertEquals("SHALLOWEST", result.ambiguousStrategy());
+        assertEquals("ALL", result.ambiguousStrategy());
         assertEquals("R2d,S20m", result.versionInfoTtl());
         assertEquals(5, result.threads());
         assertEquals(CliResultMode.UPGRADE, result.resultMode());
@@ -437,5 +581,25 @@ class CliConfigurationParserTest {
         assertEquals("security-fixes", result.pushBranch());
         assertEquals("nvd-private", result.nvdApiServerId());
         assertEquals("oss-private", result.ossIndexServerId());
+    }
+
+    @Test
+    void readsCommitMessagePatternFromCliAndCamelCaseConfig() throws Exception {
+        Path config = temp.resolve("commit-pattern.json");
+        Files.writeString(config, "{\"commitMessagePattern\":\"from-config ${plan.id}\"}");
+
+        CliConfiguration configured = parser.parse("apply", "--plan", "plan.json", "--config", config.toString());
+        assertEquals("from-config ${plan.id}", configured.commitMessagePattern());
+
+        CliConfiguration cli = parser.parse("apply", "--plan", "plan.json", "--config", config.toString(),
+                "--commit-message-pattern", "from-cli ${current.branch}");
+        assertEquals("from-cli ${current.branch}", cli.commitMessagePattern());
+    }
+
+    @Test
+    void rejectsUnknownCommitMessageToken() {
+        CliConfigException exception = org.junit.jupiter.api.Assertions.assertThrows(CliConfigException.class,
+                () -> parser.parse("apply", "--plan", "plan.json", "--commit-message-pattern", "${unknown}"));
+        assertEquals("commit-message-pattern", exception.parameter());
     }
 }

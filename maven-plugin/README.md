@@ -9,14 +9,13 @@ planowania.
 | Goal | Działanie |
 | --- | --- |
 | `scan` | Analiza raportu i przygotowanie planu; obsługuje źródło `file` lub `owasp`. |
-| `upgrade` | Plan ogólnej aktualizacji z wersjonowanych deklaracji źródłowych POM-ów. |
 | `override-review` | Analiza Maven i przegląd override'ów bez raportu. |
 | `apply` | Jawne zastosowanie planu wskazanego przez `scaFix.plan` albo `scaFix.workspace`. |
 | `help` | Wyświetlenie tej samej pomocy co `sca-fix-cli --help`. |
 
-`upgrade` zapisuje plan bez raportu podatności. Wspólne lokalne properties są
-grupowane w jedną zmianę. Zmiana zewnętrznego parenta lub importowanego BOM-u jest
-pomijana z warningiem do czasu obsługi jej symulacji effective POM-u.
+Aktualizację wszystkich kwalifikujących się zależności, parentów i BOM-ów można
+włączyć w goalu `scan` przez `-DscaFix.updateAll=true`. Działa ona również bez
+raportu podatności; z raportem jest pierwszym etapem przed zwykłym planowaniem.
 
 Uruchom goal bezpośrednio przez pełne współrzędne pluginu albo po jego
 zainstalowaniu przez lokalny prefix:
@@ -24,7 +23,7 @@ zainstalowaniu przez lokalny prefix:
 ```bash
 mvn pl.sca:sca-fix-maven-plugin:0.2.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
 mvn sca-fix:override-review
-mvn sca-fix:upgrade -DscaFix.updateLevel=MINOR
+mvn sca-fix:scan -DscaFix.updateAll=true -DscaFix.updateLevel=MINOR
 mvn sca-fix:help
 ```
 
@@ -51,14 +50,20 @@ mvn sca-fix:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json -Ds
 ## Parametry
 
 Wartości CLI są dostępne jako właściwości Maven z prefiksem `scaFix.`. Nazwy
-właściwości używają camelCase; listy pozostają rozdzielane przecinkami.
+właściwości używają camelCase; listy pozostają rozdzielane przecinkami. Listy
+z właściwości Maven są scalane z listami odczytanymi z `scaFix.config` oraz
+workspace'u, a duplikaty są usuwane z zachowaniem pierwszej kolejności. Dotyczy
+to `scaFix.projects`, `scaFix.disableStrategy`, `scaFix.updateSkip`, reguł
+poziomów i patternów, `scaFix.managedExternalProjects` oraz reguł odrzucania
+wersji. Wartość `scaFix.projects` zastępuje jedynie domyślny zakres `*`, nie
+pozostałe jawnie skonfigurowane selektory.
 
 | Opcja CLI | Właściwość Maven | Uwagi |
 | --- | --- | --- |
 | `--config` | `scaFix.config` | Plik konfiguracji JSON. |
 | `--repository` | `scaFix.repository` | Domyślnie katalog bazowy projektu Maven. |
-| `--projects` | `scaFix.projects` | Lista `groupId:artifactId` lub `*`. |
-| `--properties` | `scaFix.properties` | Alias zakresu zarządzanych projektów dla `upgrade`. |
+| `--projects` | `scaFix.projects` | Zakres projektów do analizy: lista `groupId:artifactId` lub `*`; domyślnie bieżący projekt i jego moduły. |
+| `--managed-external-projects` | `scaFix.managedExternalProjects` | Lista zarządzanych zewnętrznych parentów `groupId:artifactId`. |
 | `--workspace-root` | `scaFix.workspaceRoot` | Katalog workspace'ów. |
 | `--poms-root` | `scaFix.pomsRoot` | Katalog cache POM-ów. |
 | `--workspace` | `scaFix.workspace` | Workspace używany przez `apply`. |
@@ -73,22 +78,25 @@ właściwości używają camelCase; listy pozostają rozdzielane przecinkami.
 | `--oss-index-server-id` | `scaFix.ossIndexServerId` | Domyślnie `ossindex`. |
 | `--dependency-check-version` | `scaFix.dependencyCheckVersion` | Domyślnie `12.1.9`. |
 | `--report-format` | `scaFix.reportFormat` | Domyślnie `json`. |
+| `--update-all` | `scaFix.updateAll` | Włącza planowanie aktualizacji bezpośrednich zależności, zewnętrznych parentów i BOM-ów. |
 | `--update-level` | `scaFix.updateLevel` | `MAJOR`, `MINOR` albo `PATCH`. |
 | `--cve-override-update-level` | `scaFix.cveOverrideUpdateLevel` | Domyślnie `PATCH`. |
 | `--custom-update-level` | `scaFix.customUpdateLevels` | Lista reguł `groupId:artifactId:level`; `*` oznacza substring. |
 | `--cve-override-custom-update-level` | `scaFix.cveOverrideCustomUpdateLevels` | Reguły poziomu używane wyłącznie dla `CVE_OVERRIDE`. |
-| `--update-level-pattern` | `scaFix.updateLevelPatterns` | Regex zgodności pełnej wersji biblioteki. |
-| `--cve-override-update-level-pattern` | `scaFix.cveOverrideUpdateLevelPatterns` | Regex zgodności pełnej wersji używany wyłącznie dla `CVE_OVERRIDE`. |
-| `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `PROJECT`. |
-| `--ambiguous-strategy` | `scaFix.ambiguousStrategy` | Domyślnie `COMMON_SOURCE`. |
+| `--version-pattern` | `scaFix.versionPatterns` | Dodatkowy filtr pełnej wersji stosowany po `update-level`; nie zastępuje poziomu ani reguł `custom-update-level`. |
+| `--cve-override-version-pattern` | `scaFix.cveOverrideVersionPatterns` | Dodatkowy filtr pełnej wersji dla `CVE_OVERRIDE`; kandydat CVE musi przejść także wspólny `--version-pattern`. |
+| `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `DEEPEST_PARENT`. Dostępne także `PROJECT` i `DEEPEST_COMMON_PARENT`. |
+| `--ambiguous-strategy` | `scaFix.ambiguousStrategy` | Wartości `ALL`, `SKIP`, `COMMON_SOURCE`; domyślnie `ALL`. |
 | `--version-info-ttl` | `scaFix.versionInfoTtl` | Domyślnie `R1d,S10m`. |
 | `--threads` | `scaFix.threads` | Dodatnia liczba wątków; domyślnie `1`. |
 | `--disable-strategy` | `scaFix.disableStrategy` | Lista strategii wyłączanych przy apply. |
-| `--skip` | `scaFix.skip` | Lista bibliotek pomijanych przy apply. |
+| `--update-skip` | `scaFix.updateSkip` | Lista bibliotek pomijanych przy apply. |
 | `--ignore-local-changes` | `scaFix.ignoreLocalChanges` | Domyślnie `false`; push jest wtedy blokowany. |
 | `--apply` | `scaFix.apply` | Automatyczne zastosowanie planu w komendach, które je obsługują. |
 | `--commit` | `scaFix.commit` | Commit zmian, gdy obsługuje go wybrany goal. |
-| `--push` | `scaFix.push` | Nazwa brancha do push; wymaga commit. |
+| `--branch` | `scaFix.branch` | Opcjonalny branch roboczy; bez wartości zmiany są wykonywane na bieżącym branchu. |
+| `--push` | `scaFix.push` | `no-force`, `force` albo `force-with-lease`; włącza `apply` i `commit`. |
+| — | `scaFix.mode` | Tryb wyniku goalu: `normal`, `quiet` albo `up-to-date`; opisany poniżej. |
 | `--override-review` | `scaFix.overrideReview` | Dodaje OverrideReview do `scan`. |
 | `--verbose` | `scaFix.verbose` | Włącza szczegółowy output poleceń. |
 | `--proxy-host` | `scaFix.proxyHost` | Host proxy Maven. |
@@ -97,9 +105,117 @@ właściwości używają camelCase; listy pozostają rozdzielane przecinkami.
 | `--proxy-password` | `scaFix.proxyPassword` | Hasło proxy; nie jest logowane. |
 | `--help` | goal `help` | Wyświetla pomoc i nie uruchamia pipeline'u. |
 
+### Pomijanie aktualizacji przez `scaFix.updateSkip`
+
+`scaFix.updateSkip` przyjmuje listę selektorów bibliotek rozdzielaną przecinkami.
+Selektor może zawierać `groupId`, `groupId:artifactId` albo
+`groupId:artifactId:wzorzecWersji`. Znak `*` oznacza dowolny ciąg znaków w obrębie
+danego pola:
+
+```bash
+mvn sca-fix:apply -DscaFix.workspace=20261212.1 \
+  -DscaFix.updateSkip=org.legacy:*,org.example:*:3.*
+```
+
+Przykłady dopasowania:
+
+- `org.legacy` — wszystkie artefakty z grupy `org.legacy`;
+- `org.springframework.*:*` — grupy zaczynające się od `org.springframework.`;
+- `org.example:*-api` — artefakty kończące się na `-api`;
+- `org.example:library:3.*` — wersje zaczynające się od `3.`;
+- `org.example:library:3.12.4` — wyłącznie dokładna wersja `3.12.4`;
+- `org.example:library:*beta*` — wersje zawierające `beta`.
+
+Brak `*` w trzecim polu oznacza dokładne dopasowanie wersji. Nie ma
+automatycznego dopasowania prefiksowego, więc `3.` nie zastępuje `3.*`.
+Reguła działa podczas `apply` i nie usuwa pozycji z planu; dopasowany `PlanItem`
+zostaje pominięty przy modyfikacji plików.
+
 Opcje niezgodne z wybranym goalem podlegają tej samej walidacji co w CLI. Na
 przykład `override-review` nie przyjmuje parametrów raportu, a `apply` wymaga
 dokładnie jednego źródła planu: `scaFix.plan` albo `scaFix.workspace`.
+
+## Zakres analizy i planowanie ogólne
+
+`scaFix.projects` ogranicza analizę do wskazanych projektów Maven. Wartość jest
+listą współrzędnych `groupId:artifactId`, rozdzielaną przecinkami; `*` oznacza
+substring, więc przykładowo:
+
+```bash
+mvn sca-fix:scan -DscaFix.projects=org.example:api,org.example:worker
+mvn sca-fix:scan -DscaFix.projects=org.example:*
+```
+
+`scaFix.managedExternalProjects` wskazuje zewnętrzne projekty, które mają być
+traktowane jako zarządzane podczas ustalania strategii aktualizacji parentów.
+Nie oznacza to, że plugin pobiera lub modyfikuje ich źródła. Przykład:
+
+```bash
+mvn sca-fix:scan \\
+  -DscaFix.managedExternalProjects=org.springframework.boot:spring-boot-starter-parent,com.example:company-parent
+```
+
+`scaFix.updateAll=true` włącza przed zwykłym planowaniem aktualizację wszystkich
+kwalifikujących się bezpośrednich zależności, zewnętrznych parentów i importowanych
+BOM-ów. Z raportem podatności zmiany są tymczasowo sprawdzane w sandboxie, aby
+raport i zwykłe planowanie działały na wyniku aktualizacji ogólnej. Bez raportu
+wykonywane jest wyłącznie planowanie `UPDATE_ALL`.
+
+```bash
+mvn sca-fix:scan -DscaFix.updateAll=true -DscaFix.updateLevel=MINOR
+mvn sca-fix:scan -DscaFix.updateAll=true \\
+  -DscaFix.reportSource=file -DscaFix.reportInput=dependency-check-report.json
+```
+
+Aktualizacje projektów należących do bieżącego repozytorium są pomijane, ponieważ
+ich wersje powinny być zmieniane w źródłach tego repozytorium, a nie w miejscu
+odwołania. Wersje zewnętrznych parentów i BOM-ów są wyszukiwane zgodnie z cache'em,
+TTL-em i repozytoriami Maven używanymi przez pipeline.
+
+## Apply, commit, branch i push
+
+`scaFix.apply=true` stosuje plan w ramach wybranego goalu. `scaFix.commit=true`
+tworzy commit po pomyślnym zastosowaniu zmian. `scaFix.branch` jest opcjonalnym
+branchem roboczym. Jeżeli różni się od bieżącego brancha, pipeline usuwa istniejący
+lokalny branch o tej nazwie, tworzy go od bieżącej bazy, wykonuje operację i po
+zakończeniu wraca na branch bazowy. Bez `scaFix.branch` zmiany są wykonywane na
+bieżącym branchu.
+
+`scaFix.push` przyjmuje jedną z wartości:
+
+| Wartość | Wykonanie |
+| --- | --- |
+| `no-force` | zwykły `git push`; |
+| `force` | `git push --force`; |
+| `force-with-lease` | `git push --force-with-lease`. |
+
+Wzorzec komunikatu commita można ustawić przez `-DscaFix.commitMessagePattern`.
+Obsługuje `${current.date}` (`yyyy-MM-dd`), `${current.time}` (`HH:mm:ss`),
+`${current.datetime}`, `${current.branch}`, `${target.branch}`,
+`${current.commit}`, `${plan.id}`, `${plan.table}` (alias `${plan}`) oraz
+`${plan.list}`. Sekwencje `\n` i `\t` oznaczają odpowiednio nową linię i tabulator.
+Pozycje planu w tabeli i liście ograniczają się do faktycznie zastosowanych
+(`APPLIED`).
+
+Ustawienie `scaFix.push` automatycznie włącza `apply` i `commit`. Push bez
+`scaFix.branch` dotyczy bieżącego brancha, a z `scaFix.branch` — brancha roboczego.
+Nie należy łączyć push z `scaFix.ignoreLocalChanges=true`; pipeline blokuje takie
+połączenie. W razie niepowodzenia apply, commita lub push pipeline próbuje wycofać
+lokalne zmiany i przywrócić branch bazowy.
+
+Przykład przygotowania lub aktualizacji brancha dla pull requesta:
+
+```bash
+mvn sca-fix:scan \\
+  -DscaFix.reportSource=file \\
+  -DscaFix.reportInput=dependency-check-report.json \\
+  -DscaFix.branch=security-updates \\
+  -DscaFix.push=force-with-lease
+```
+
+Ponowne uruchomienie z tym samym `scaFix.branch` odtwarza branch od aktualnej
+bazy i publikuje jego bieżący stan, dzięki czemu branch może być aktualizowany
+wielokrotnie przed utworzeniem lub aktualizacją pull requesta.
 
 ## Generowanie raportu OWASP
 
@@ -135,3 +251,17 @@ Goal `apply` pozostaje jawną operacją i nie jest automatycznie wiązany z
 lifecycle. `up-to-date` zgłasza `MojoFailureException`, gdy aktualizacje nadal
 mają status `PLANNED`; awarie wykonania raportowane są jako błędy wykonania
 Maven.
+### Odrzucanie wersji
+
+Plugin przekazuje `-DscaFix.rejectPatterns` jako globalne reguły w formacie
+`groupId:artifactId:versionRegex`. Wildcard `*` działa w dwóch pierwszych
+członach, a regex wersji jest sprawdzany przez `Matcher.find()`. Reguły można
+wykorzystać do pomijania np. wersji alpha, beta i snapshot:
+
+```text
+-DscaFix.rejectPatterns="*:*:(?i)(alfa|beta|snapshot)"
+-DscaFix.cveOverrideRejectPatterns="org.example:*:(?i)rc"
+```
+
+Reguły `cveOverrideRejectPatterns` są dodatkiem do globalnych reguł i dotyczą
+wyłącznie rekomendacji `CVE_OVERRIDE`.

@@ -1,7 +1,6 @@
 package pl.sca.fix.core.maven;
 
 import java.util.ArrayList;
-import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -9,10 +8,11 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import pl.sca.fix.core.plan.RejectPatternRules;
 import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.report.UpdateLevel;
 
-/** Selects the highest newer version allowed by the configured update level. */
+/** Selects the last eligible version from Maven metadata order. */
 public final class VersionRecommendationService {
     private static final Logger LOG = LoggerFactory.getLogger(VersionRecommendationService.class);
     private final Map<RecommendationKey, VersionRecommendation> cache = new ConcurrentHashMap<>();
@@ -21,51 +21,89 @@ public final class VersionRecommendationService {
                                            List<VersionCacheDocument.VersionEntry> candidates,
                                            UpdateLevel requestedLevel) {
         return recommend(groupId, artifactId, currentVersion, candidates, requestedLevel,
-                UpdateLevelPatternRules.empty());
+                UpdateLevelPatternRules.empty(), RejectPatternRules.empty());
     }
 
     public VersionRecommendation recommend(String groupId, String artifactId, String currentVersion,
                                            List<VersionCacheDocument.VersionEntry> candidates,
                                            UpdateLevel requestedLevel,
                                            UpdateLevelPatternRules patternRules) {
+        return recommend(groupId, artifactId, currentVersion, candidates, requestedLevel,
+                patternRules, RejectPatternRules.empty());
+    }
+
+    public VersionRecommendation recommend(String groupId, String artifactId, String currentVersion,
+                                           List<VersionCacheDocument.VersionEntry> candidates,
+                                           UpdateLevel requestedLevel,
+                                           UpdateLevelPatternRules patternRules,
+                                           RejectPatternRules rejectRules) {
+        return recommend(groupId, artifactId, currentVersion, candidates, requestedLevel,
+                patternRules, UpdateLevelPatternRules.empty(), rejectRules);
+    }
+
+    /** Recommends a version that passes both pattern filters when both are configured. */
+    public VersionRecommendation recommend(String groupId, String artifactId, String currentVersion,
+                                           List<VersionCacheDocument.VersionEntry> candidates,
+                                           UpdateLevel requestedLevel,
+                                           UpdateLevelPatternRules patternRules,
+                                           UpdateLevelPatternRules additionalPatternRules,
+                                           RejectPatternRules rejectRules) {
         requireText(groupId, "groupId");
         requireText(artifactId, "artifactId");
         requireText(currentVersion, "currentVersion");
         UpdateLevel level = requestedLevel == null ? UpdateLevel.MINOR : requestedLevel;
         UpdateLevelPatternRules.Match pattern = (patternRules == null ? UpdateLevelPatternRules.empty() : patternRules)
                 .matchingRule(groupId, artifactId);
+        UpdateLevelPatternRules.Match additionalPattern = (additionalPatternRules == null
+                ? UpdateLevelPatternRules.empty() : additionalPatternRules).matchingRule(groupId, artifactId);
+        RejectPatternRules effectiveRejectRules = rejectRules == null ? RejectPatternRules.empty() : rejectRules;
         List<String> candidateSignature = candidates == null ? List.of()
                 : candidates.stream().map(candidate -> candidate == null ? null : candidate.version()).toList();
         RecommendationKey key = new RecommendationKey(groupId, artifactId, currentVersion, level,
-                pattern == null ? null : pattern.descriptor(), candidateSignature);
+                pattern == null ? null : pattern.descriptor(),
+                additionalPattern == null ? null : additionalPattern.descriptor(),
+                effectiveRejectRules.descriptors(), candidateSignature);
         return cache.computeIfAbsent(key, ignored -> calculate(groupId, artifactId, currentVersion, level,
-                uniqueCandidates(candidates), pattern));
+                uniqueCandidates(candidates), pattern, additionalPattern, effectiveRejectRules));
     }
 
     private VersionRecommendation calculate(String groupId, String artifactId, String currentVersion,
                                             UpdateLevel level,
                                             List<VersionCacheDocument.VersionEntry> unique,
-                                            UpdateLevelPatternRules.Match pattern) {
+                                            UpdateLevelPatternRules.Match pattern,
+                                            UpdateLevelPatternRules.Match additionalPattern,
+                                            RejectPatternRules rejectRules) {
         long started = System.nanoTime();
         LOG.info("Starting version recommendation artifact={}:{} currentVersion={} level={} candidateCount={} pattern={}",
                 groupId, artifactId, currentVersion, level, unique.size(),
                 pattern == null ? "none" : pattern.descriptor());
 
         Map<String, List<String>> rejected = new LinkedHashMap<>();
-        List<String> eligible = new ArrayList<>();
-        for (VersionCacheDocument.VersionEntry candidate : unique) {
+        List<String> eligibleReverse = new ArrayList<>();
+        for (int index = unique.size() - 1; index >= 0; index--) {
+            VersionCacheDocument.VersionEntry candidate = unique.get(index);
             String version = candidate.version();
-            String reason = pattern == null
-                    ? rejectionReason(currentVersion, version, level)
-                    : patternRejectionReason(currentVersion, version, pattern);
-            if (reason == null) eligible.add(version);
+            if (currentVersion.equals(version)) break;
+            String reason;
+            if (rejectRules.matchingDescriptor(groupId, artifactId, version) != null) {
+                reason = "REJECT_PATTERN";
+            } else {
+                reason = rejectionReason(currentVersion, version, level);
+                if (reason == null && pattern != null)
+                    reason = patternRejectionReason(currentVersion, version, pattern);
+                if (reason == null && additionalPattern != null)
+                    reason = patternRejectionReason(currentVersion, version, additionalPattern);
+            }
+            if (reason == null) eligibleReverse.add(version);
             else rejected.computeIfAbsent(reason, ignored -> new ArrayList<>()).add(version);
         }
-        eligible.sort(new MavenVersionComparator().reversed());
-        String recommendation = eligible.isEmpty() ? null : eligible.get(0);
+        List<String> eligible = new ArrayList<>(eligibleReverse);
+        java.util.Collections.reverse(eligible);
+        rejected.values().forEach(java.util.Collections::reverse);
+        String recommendation = eligible.isEmpty() ? null : eligible.get(eligible.size() - 1);
         List<VersionRejection> rejections = rejected.entrySet().stream()
                 .map(entry -> new VersionRejection(entry.getKey(), reasonText(entry.getKey()),
-                        entry.getValue().stream().sorted(new MavenVersionComparator().reversed()).toList()))
+                        entry.getValue()))
                 .toList();
         LOG.info("Finished version recommendation artifact={}:{} recommendedVersion={} rejectedCount={} pattern={} elapsedMs={}",
                 groupId, artifactId, recommendation, unique.size() - eligible.size(),
@@ -76,12 +114,12 @@ public final class VersionRecommendationService {
     }
 
     private record RecommendationKey(String groupId, String artifactId, String currentVersion,
-                                     UpdateLevel level, String pattern, List<String> candidates) { }
+                                     UpdateLevel level, String pattern, String additionalPattern,
+                                     List<String> rejectPatterns,
+                                     List<String> candidates) { }
 
     private static String patternRejectionReason(String current, String candidate,
                                                  UpdateLevelPatternRules.Match pattern) {
-        if (MavenVersionComparator.compareVersions(candidate, current) <= 0)
-            return "NOT_NEWER_THAN_CURRENT";
         if (!pattern.matchesVersions(current, candidate))
             return "VERSION_PATTERN_MISMATCH";
         return null;
@@ -94,18 +132,10 @@ public final class VersionRecommendationService {
             if (candidate != null && candidate.version() != null && !candidate.version().isBlank())
                 unique.putIfAbsent(candidate.version(), candidate);
         }
-        return unique.values().stream()
-                .sorted(Comparator.comparing(VersionCacheDocument.VersionEntry::version,
-                        new MavenVersionComparator()))
-                .toList();
+        return List.copyOf(unique.values());
     }
 
     private static String rejectionReason(String current, String candidate, UpdateLevel level) {
-        if (MavenVersionComparator.compareVersions(candidate, current) <= 0)
-            return "NOT_NEWER_THAN_CURRENT";
-        if (!MavenVersionComparator.qualifier(current).equalsIgnoreCase(
-                MavenVersionComparator.qualifier(candidate)))
-            return "QUALIFIER_MISMATCH";
         int[] expected = numericParts(current);
         int[] actual = numericParts(candidate);
         if (expected.length == 0 || actual.length == 0) return "INVALID_VERSION";
@@ -125,6 +155,7 @@ public final class VersionRecommendationService {
             case "INVALID_VERSION" -> "Version has no numeric Maven components";
             case "QUALIFIER_MISMATCH" -> "Version qualifier differs from current version";
             case "VERSION_PATTERN_MISMATCH" -> "Version does not match the configured version pattern";
+            case "REJECT_PATTERN" -> "Version matches a configured reject pattern";
             default -> code;
         };
     }

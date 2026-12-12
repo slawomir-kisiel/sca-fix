@@ -58,6 +58,81 @@ class DeepestCommonParentTargetTest {
         assertEquals(d.pomPath(), targets.get(candidate).pomPath());
     }
 
+    @Test
+    void deepestParentMovesCommonTargetToLastLocalProjectBeforeExternalParent() throws Exception {
+        PlanningProject x = chainedProject("x", "x/pom.xml", "com.external", "managed-parent", "1.0", null);
+        PlanningProject a = chainedProject("a", "x/a/pom.xml", "com.example", "x", "1.0", x);
+        PlanningProject b = chainedProject("b", "x/a/b/pom.xml", "com.example", "a", "1.0", a);
+        PlanningProject c = chainedProject("c", "x/a/c/pom.xml", "com.example", "a", "1.0", a);
+        PlanningProject d = chainedProject("d", "x/a/d/pom.xml", "com.example", "a", "1.0", a);
+        List<PlanningProject> projects = List.of(x, a, b, c, d);
+        List<PlanningCandidate> candidates = List.of(candidateWithExternalProperty(b),
+                candidateWithExternalProperty(c), candidateWithExternalProperty(d));
+        Map<PlanningCandidate, PlanningStrategyContext> contexts = candidates.stream().collect(
+                java.util.stream.Collectors.toMap(item -> item, item -> externalPropertyContext(projects)));
+        PlanningStrategyContextFactory factory = new PlanningStrategyContextFactory(new NioFileSystemAdapter());
+
+        Map<PlanningCandidate, PlanningProject> common = factory.deepestCommonParentTargets(candidates, contexts,
+                projects, repository);
+        Map<PlanningCandidate, PlanningProject> deepest = factory.deepestParentTargets(candidates, contexts,
+                projects, repository);
+
+        assertEquals(a.pomPath(), common.get(candidates.get(0)).pomPath());
+        assertEquals(x.pomPath(), deepest.get(candidates.get(0)).pomPath());
+        assertEquals(x.pomPath(), deepest.get(candidates.get(1)).pomPath());
+        assertEquals(x.pomPath(), deepest.get(candidates.get(2)).pomPath());
+    }
+
+    private PlanningProject chainedProject(String artifact, String relative, String parentGroup,
+            String parentArtifact, String parentVersion, PlanningProject parent) throws Exception {
+        Path pom = repository.resolve(relative);
+        Files.createDirectories(pom.getParent());
+        String parentXml = parentGroup == null ? "" : "<parent><groupId>" + parentGroup
+                + "</groupId><artifactId>" + parentArtifact + "</artifactId><version>" + parentVersion
+                + "</version></parent>";
+        Files.writeString(pom, "<project><modelVersion>4.0.0</modelVersion>" + parentXml
+                + "<groupId>com.example</groupId><artifactId>" + artifact
+                + "</artifactId><version>1.0</version></project>");
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        List<EffectivePom.PomSource> chain = new java.util.ArrayList<>();
+        chain.add(new EffectivePom.PomSource("com.example", artifact, "1.0",
+                repository.relativize(pom).toString(), "hash-" + artifact, now, true));
+        PlanningProject current = parent;
+        while (current != null) {
+            chain.add(new EffectivePom.PomSource(current.effectivePom().groupId(),
+                    current.effectivePom().artifactId(), current.effectivePom().version(),
+                    repository.relativize(current.pomPath()).toString(), "hash-parent", now, true));
+            current = null;
+        }
+        EffectivePom.Dependency parentDependency = parentGroup == null ? null
+                : new EffectivePom.Dependency(parentGroup, parentArtifact, parentVersion,
+                        null, null, null, null);
+        EffectivePom model = new EffectivePom(new EffectivePom.Metadata("hash-" + artifact, now),
+                "com.example", artifact, "1.0", parentDependency, List.of(), List.of(), chain);
+        return new PlanningProject("com.example:" + artifact + ":1.0", pom, model, true);
+    }
+
+    private PlanningCandidate candidateWithExternalProperty(PlanningProject project) {
+        Instant now = Instant.parse("2026-01-01T00:00:00Z");
+        VersionSource source = new VersionSource("org.example:lib", "1.0",
+                VersionSource.SourceSection.DEPENDENCY_MANAGEMENT,
+                "com.external:managed-parent:1.0", "com.external:managed-parent:1.0", null, null,
+                1, "${vulnerable.version}", "vulnerable.version", "1.0", null, null, false,
+                VersionSource.Status.RESOLVED, null);
+        VulnerableLibrary library = new VulnerableLibrary("org.example", "lib", "1.0",
+                List.of("CVE-1"), Severity.HIGH, null, List.of());
+        return new PlanningCandidate(library, project, source,
+                List.of(new DependencyTreeOccurrence(project.projectId(), project.projectId() + "/0", "0",
+                        1, null, "1.0", "DEPENDENCY")), "1.0", "1.1", List.of());
+    }
+
+    private PlanningStrategyContext externalPropertyContext(List<PlanningProject> projects) {
+        return new PlanningStrategyContext(repository, projects,
+                PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT,
+                PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT, null, null, null, null,
+                true, false, null, ParentPropertyOverrideStrategy.DEEPEST_PARENT, null);
+    }
+
     private PlanningProject project(String id, String relative, PlanningProject parent, List<String> chain) throws Exception {
         Path pom = repository.resolve(relative);
         Files.createDirectories(pom.getParent());

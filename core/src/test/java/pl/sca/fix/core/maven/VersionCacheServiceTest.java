@@ -36,7 +36,7 @@ class VersionCacheServiceTest {
     }
 
     @Test
-    void cachesFullDeduplicatedAndSortedVersionList() throws Exception {
+    void cachesFullDeduplicatedVersionListInMetadataOrder() throws Exception {
         FixedClock clock = new FixedClock(Instant.parse("2026-11-22T12:00:00Z"));
         AtomicInteger calls = new AtomicInteger();
         VersionRepositoryClientPort client = request -> {
@@ -56,7 +56,7 @@ class VersionCacheServiceTest {
         assertFalse(first.fromCache());
         assertTrue(second.fromCache());
         assertEquals(1, calls.get());
-        assertEquals(List.of("1.10", "1.3-SNAPSHOT", "1.2"),
+        assertEquals(List.of("1.10", "1.2", "1.3-SNAPSHOT"),
                 first.versions().stream().map(VersionCacheDocument.VersionEntry::version).toList());
         Path cacheFile = temporaryDirectory.resolve("org.example/library/versions.json");
         assertTrue(Files.exists(cacheFile));
@@ -65,6 +65,45 @@ class VersionCacheServiceTest {
         assertFalse(persisted.contains("\"kind\""));
         assertFalse(persisted.contains("cache-user"));
         assertFalse(persisted.contains("cache-secret"));
+    }
+
+    @Test
+    void refreshesSchemaTwoCacheSoMetadataOrderIsRestored() throws Exception {
+        FixedClock clock = new FixedClock(Instant.parse("2026-11-22T12:00:00Z"));
+        Path cacheFile = temporaryDirectory.resolve("tools.jackson.dataformat/jackson-dataformat-csv/versions.json");
+        Files.createDirectories(cacheFile.getParent());
+        Files.writeString(cacheFile, """
+                {
+                  "schemaVersion":2,
+                  "groupId":"tools.jackson.dataformat",
+                  "artifactId":"jackson-dataformat-csv",
+                  "repositories":[{
+                    "url":"https://repo.example/maven",
+                    "releases":{"status":"AVAILABLE","fetchedAt":"2026-11-22T11:00:00Z",
+                      "expiresAt":"2026-11-23T12:00:00Z","versions":["3.3.0","3.0.0-rc1"],"error":null},
+                    "snapshots":{"status":"NOT_CONFIGURED","fetchedAt":null,
+                      "expiresAt":null,"versions":[],"error":null},
+                    "blockedUntil":null,"allVersions":["3.3.0","3.0.0-rc1"]
+                  }]
+                }
+                """);
+
+        AtomicInteger calls = new AtomicInteger();
+        VersionRepositoryClientPort client = request -> {
+            calls.incrementAndGet();
+            return new VersionLookupResult(List.of("3.0.0-rc1", "3.0.0", "3.0.1", "3.3.0"),
+                    request.repositoryUrl());
+        };
+
+        VersionCacheResult result = service(client, clock, Duration.ofMinutes(10)).findVersions(
+                "tools.jackson.dataformat", "jackson-dataformat-csv",
+                List.of(new MavenRepositorySpec("central", "https://repo.example/maven", true, false)),
+                VersionInfoTtl.defaults(), Duration.ofSeconds(1));
+
+        assertEquals(1, calls.get());
+        assertEquals(List.of("3.0.0-rc1", "3.0.0", "3.0.1", "3.3.0"),
+                result.versions().stream().map(VersionCacheDocument.VersionEntry::version).toList());
+        assertEquals(3, new ObjectMapper().readTree(Files.readAllBytes(cacheFile)).path("schemaVersion").asInt());
     }
 
     @Test
@@ -128,7 +167,7 @@ class VersionCacheServiceTest {
         VersionCacheResult refreshed = recreatedService.findVersions("org.example", "library", repositories, ttl, Duration.ofSeconds(1));
 
         assertEquals(2, calls.get());
-        assertEquals(List.of("1.2-SNAPSHOT", "1.1"),
+        assertEquals(List.of("1.1", "1.2-SNAPSHOT"),
                 refreshed.versions().stream().map(VersionCacheDocument.VersionEntry::version).toList());
         assertEquals(initial.versions().stream().filter(v -> "RELEASE".equals(v.kind())).toList(),
                 refreshed.versions().stream().filter(v -> "RELEASE".equals(v.kind())).toList());
@@ -211,7 +250,7 @@ class VersionCacheServiceTest {
 
         assertEquals(0, calls.get());
         assertTrue(result.fromCache());
-        assertEquals(2, migrated.path("schemaVersion").asInt());
+        assertEquals(3, migrated.path("schemaVersion").asInt());
         assertTrue(migrated.at("/repositories/0/releases/versions").toString().contains("1.0"));
         assertTrue(migrated.at("/repositories/0/snapshots/versions").toString().contains("1.0-SNAPSHOT"));
     }

@@ -9,10 +9,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.HashMap;
 import pl.sca.fix.core.maven.EffectivePom;
-import pl.sca.fix.core.maven.MavenVersionComparator;
 import pl.sca.fix.core.maven.VersionCacheDocument;
-import pl.sca.fix.core.maven.VersionRecommendation;
-import pl.sca.fix.core.maven.VersionRecommendationService;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.report.UpdateLevel;
 
@@ -20,7 +17,6 @@ import pl.sca.fix.core.report.UpdateLevel;
 public final class PlanningStrategyContextFactory {
     private final FileSystemPort files;
     private final PomSourceModelReader sourceReader;
-    private final VersionRecommendationService recommendations = new VersionRecommendationService();
     private List<PlanningProject> projectScope = List.of();
     private Path repositoryScope;
     private Map<Path, PlanningProject> projectsByPom = Map.of();
@@ -118,10 +114,9 @@ public final class PlanningStrategyContextFactory {
         boolean conflict = externalPropertyMatch && propertyUsedForAnotherId(candidate, planningCandidates);
         PlanningProject deepestCommon = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT
                 ? deepestCommonParent : null;
+        VersionUpdatePolicy updatePolicy = new DefaultVersionUpdatePolicy(updateLevel, customRules, patternRules);
         PlanningStrategyContext.ParentUpgrade parentUpgrade = allowParentUpgrade
-                ? parentUpgrade(candidate, allProjects, root, versions, updateLevel,
-                        customRules == null ? CustomUpdateLevelRules.empty() : customRules,
-                        patternRules == null ? UpdateLevelPatternRules.empty() : patternRules,
+                ? parentUpgrade(candidate, allProjects, root, versions, updatePolicy,
                         managedExternalProjects == null ? ManagedExternalProjectRules.empty() : managedExternalProjects) : null;
         return new PlanningStrategyContext(root, allProjects, declarationOwnership, propertyOwnership,
                 declarationProject, propertyProject, matchingParent, deepestCommon, externalPropertyMatch,
@@ -131,16 +126,22 @@ public final class PlanningStrategyContextFactory {
     /** Selects one local override target per inheritance/import branch for an external property source. */
     public Map<PlanningCandidate, PlanningProject> deepestCommonParentTargets(List<PlanningCandidate> candidates,
             Map<PlanningCandidate, PlanningStrategyContext> contexts, List<PlanningProject> projects, Path repository) {
+        return deepestCommonParentTargets(candidates, contexts, projects, repository, false);
+    }
+
+    /** Selects common local targets for property overrides and, optionally, external CVE overrides. */
+    private Map<PlanningCandidate, PlanningProject> deepestCommonParentTargets(List<PlanningCandidate> candidates,
+            Map<PlanningCandidate, PlanningStrategyContext> contexts, List<PlanningProject> projects, Path repository,
+            boolean includeExternalDeclarations) {
         Map<String, List<PlanningCandidate>> groups = new LinkedHashMap<>();
         for (PlanningCandidate candidate : candidates == null ? List.<PlanningCandidate>of() : candidates) {
             PlanningStrategyContext context = contexts.get(candidate);
             VersionSource source = candidate.source();
-            if (context == null || source.propertyName() == null || source.sourceCoordinates() == null
-                    || context.conflictingPropertyId() || context.matchingParentPropertyProject() != null
-                    || !(context.matchingExternalParentProperty()
-                            || context.propertyOwnership() == PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT))
+            if (context == null || source.sourceCoordinates() == null || context.conflictingPropertyId()
+                    || context.matchingParentPropertyProject() != null || !eligibleOverrideCandidate(context,
+                            source, includeExternalDeclarations))
                 continue;
-            groups.computeIfAbsent(source.sourceCoordinates() + "|" + source.propertyName(), ignored -> new ArrayList<>())
+            groups.computeIfAbsent(source.sourceCoordinates() + "|" + String.valueOf(source.propertyName()), ignored -> new ArrayList<>())
                     .add(candidate);
         }
         Map<PlanningCandidate, PlanningProject> result = new LinkedHashMap<>();
@@ -175,6 +176,61 @@ public final class PlanningStrategyContextFactory {
         return Map.copyOf(result);
     }
 
+    /**
+     * Selects targets for DEEPEST_PARENT. It first computes the existing common
+     * target and then follows the shared parent/BOM graph to the first external
+     * boundary. The local node immediately before that boundary is the target.
+     */
+    public Map<PlanningCandidate, PlanningProject> deepestParentTargets(List<PlanningCandidate> candidates,
+            Map<PlanningCandidate, PlanningStrategyContext> contexts, List<PlanningProject> projects, Path repository) {
+        Map<PlanningCandidate, PlanningProject> common = deepestCommonParentTargets(candidates, contexts, projects,
+                repository, true);
+        Map<PlanningCandidate, PlanningProject> result = new LinkedHashMap<>();
+        Path root = repository.toAbsolutePath().normalize();
+        for (Map.Entry<PlanningCandidate, PlanningProject> entry : common.entrySet()) {
+            PlanningCandidate candidate = entry.getKey();
+            PlanningProject commonTarget = entry.getValue();
+            String sourceCoordinates = candidate.source().sourceCoordinates();
+            String sourceId = coordinateId(sourceCoordinates);
+            PlanningProject target = commonTarget;
+            if (sourceId != null) {
+                String commonId = coordinateId(commonTarget.effectivePom().groupId() + ":"
+                        + commonTarget.effectivePom().artifactId());
+                ParentsTree.Boundary boundary = parentsTree == null ? null
+                        : parentsTree.boundary(commonId, sourceId);
+                if (boundary != null) {
+                    PlanningProject boundaryProject = projectById(boundary.localProject().id());
+                    if (boundaryProject != null && isWithinRepository(boundaryProject, root))
+                        target = boundaryProject;
+                }
+            }
+            result.put(candidate, target);
+        }
+        return Map.copyOf(result);
+    }
+
+    private static boolean eligibleOverrideCandidate(PlanningStrategyContext context, VersionSource source,
+            boolean includeExternalDeclarations) {
+        if (source.propertyName() != null) {
+            return context.matchingExternalParentProperty()
+                    || context.propertyOwnership() == PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT;
+        }
+        return includeExternalDeclarations
+                && (context.declarationOwnership() == PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT
+                    || context.declarationOwnership() == PlanningStrategyContext.VersionSourceOwnership.FOREIGN_PROJECT);
+    }
+
+    private static String coordinateId(String coordinates) {
+        if (coordinates == null || coordinates.isBlank()) return null;
+        String[] parts = coordinates.split(":");
+        return parts.length < 2 ? null : parts[0] + ":" + parts[1];
+    }
+
+    private static boolean isWithinRepository(PlanningProject project, Path repository) {
+        Path path = project.pomPath().toAbsolutePath().normalize();
+        return path.startsWith(repository);
+    }
+
     private PlanningProject importOwner(List<PlanningProject> chain, String sourceCoordinates) {
         if (sourceCoordinates == null || !sourceCoordinates.contains(":")) return null;
         String[] coordinates = sourceCoordinates.split(":", 2);
@@ -190,8 +246,7 @@ public final class PlanningStrategyContextFactory {
 
     private PlanningStrategyContext.ParentUpgrade parentUpgrade(PlanningCandidate candidate,
             List<PlanningProject> projects, Path repository,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel updateLevel,
-            CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, VersionUpdatePolicy updatePolicy,
             ManagedExternalProjectRules managedExternalProjects) {
         String sourceCoordinates = candidate.source().sourceCoordinates();
         if (sourceCoordinates == null || !sourceCoordinates.contains(":")) return null;
@@ -203,7 +258,7 @@ public final class PlanningStrategyContextFactory {
         // through the shared repository graph first. This makes the editable
         // project the last local node before the first external boundary.
         PlanningStrategyContext.ParentUpgrade graphUpgrade = sharedBoundaryUpgrade(
-                candidate, source[0], source[1], projects, repository, versions, updateLevel, customRules, patternRules,
+                candidate, source[0], source[1], projects, repository, versions, updatePolicy,
                 managedExternalProjects);
         if (graphUpgrade != null) return graphUpgrade;
 
@@ -218,7 +273,7 @@ public final class PlanningStrategyContextFactory {
             EffectivePom.Dependency parent = candidate.project().effectivePom().parent();
             if (parent != null) {
                 String target = recommendation(parent.groupId(), parent.artifactId(), parent.version(),
-                        versions, customRules.resolve(parent.groupId(), parent.artifactId(), updateLevel), patternRules);
+                        versions, updatePolicy);
                 if (target != null) {
                     String editExpression = sourceReader.read(candidate.project().pomPath()).parentVersion();
                     return new PlanningStrategyContext.ParentUpgrade(candidate.project(), parent.groupId(),
@@ -233,8 +288,7 @@ public final class PlanningStrategyContextFactory {
             EffectivePom.Dependency parent = owner.effectivePom().parent();
             if (parent != null && matches(parent.groupId(), parent.artifactId(), source[0], source[1])
                     && hasExternalSource(candidate.project().effectivePom(), sourceCoordinates)) {
-                String target = recommendation(source[0], source[1], parent.version(), versions,
-                        customRules.resolve(source[0], source[1], updateLevel), patternRules);
+                String target = recommendation(source[0], source[1], parent.version(), versions, updatePolicy);
                 if (target != null) {
                     String editExpression = sourceReader.read(owner.pomPath()).parentVersion();
                     return new PlanningStrategyContext.ParentUpgrade(owner, source[0], source[1],
@@ -243,8 +297,8 @@ public final class PlanningStrategyContextFactory {
                 }
             }
             ParentUpdateMarker bom = matchingImport(owner, candidate.library().groupId() + ":"
-                    + candidate.library().artifactId(), source[0], source[1], versions, updateLevel,
-                    projects, repository, customRules, patternRules);
+                    + candidate.library().artifactId(), source[0], source[1], versions, updatePolicy,
+                    projects, repository);
             if (bom != null) return new PlanningStrategyContext.ParentUpgrade(owner, source[0], source[1],
                     bom.currentVersion(), bom.targetVersion(), sourceCoordinates,
                     bom.targetElement(), bom.editExpression(), "BOM", bom.propertyName());
@@ -254,8 +308,7 @@ public final class PlanningStrategyContextFactory {
 
     private PlanningStrategyContext.ParentUpgrade sharedBoundaryUpgrade(PlanningCandidate candidate,
             String sourceGroupId, String sourceArtifactId, List<PlanningProject> projects, Path repository,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel updateLevel,
-            CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, VersionUpdatePolicy updatePolicy,
             ManagedExternalProjectRules managedExternalProjects) {
         if (parentsTree == null) return null;
         // A managed external parent is only an alternative change location for
@@ -271,8 +324,7 @@ public final class PlanningStrategyContextFactory {
         ParentsTree.ParentTreeNode external = boundary.externalNode();
         String current = external.version();
         if (current == null || current.isBlank()) return null;
-        String target = recommendation(external.groupId(), external.artifactId(), current, versions,
-                customRules.resolve(external.groupId(), external.artifactId(), updateLevel), patternRules);
+        String target = recommendation(external.groupId(), external.artifactId(), current, versions, updatePolicy);
 
         PlanningProject owner = projectById(boundary.localProject().id());
         if (owner == null) return null;
@@ -312,17 +364,13 @@ public final class PlanningStrategyContextFactory {
     }
 
     private static boolean hasVulnerableLibraryUpgrade(PlanningCandidate candidate) {
-        return isNewer(candidate.currentVersion(), candidate.targetVersion())
-                || isNewer(candidate.currentVersion(), candidate.cveOverrideTargetVersion());
+        return isDifferentVersion(candidate.currentVersion(), candidate.targetVersion())
+                || isDifferentVersion(candidate.currentVersion(), candidate.cveOverrideTargetVersion());
     }
 
-    private static boolean isNewer(String current, String target) {
+    private static boolean isDifferentVersion(String current, String target) {
         if (current == null || current.isBlank() || target == null || target.isBlank()) return false;
-        try {
-            return MavenVersionComparator.compareVersions(target, current) > 0;
-        } catch (RuntimeException exception) {
-            return false;
-        }
+        return !target.equals(current);
     }
 
     private PlanningProject projectById(String id) {
@@ -340,16 +388,8 @@ public final class PlanningStrategyContextFactory {
     }
 
     private ParentUpdateMarker matchingImport(PlanningProject project, String libraryKey, String groupId, String artifactId,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel updateLevel,
-            List<PlanningProject> projects, Path repository, CustomUpdateLevelRules customRules) {
-        return matchingImport(project, libraryKey, groupId, artifactId, versions, updateLevel, projects, repository,
-                customRules, UpdateLevelPatternRules.empty());
-    }
-
-    private ParentUpdateMarker matchingImport(PlanningProject project, String libraryKey, String groupId, String artifactId,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel updateLevel,
-            List<PlanningProject> projects, Path repository, CustomUpdateLevelRules customRules,
-            UpdateLevelPatternRules patternRules) {
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, VersionUpdatePolicy updatePolicy,
+            List<PlanningProject> projects, Path repository) {
         EffectivePom.Dependency managed = java.util.stream.Stream.concat(
                         project.effectivePom().dependencies().stream(), project.effectivePom().dependencyManagement().stream())
                 .filter(item -> item.key().equals(libraryKey))
@@ -373,8 +413,7 @@ public final class PlanningStrategyContextFactory {
             property = null;
         }
         if (current == null) return null;
-        String target = recommendation(groupId, artifactId, current, versions,
-                customRules.resolve(groupId, artifactId, updateLevel), patternRules);
+        String target = recommendation(groupId, artifactId, current, versions, updatePolicy);
         if (target == null) return null;
         return property == null
                 ? new ParentUpdateMarker(current, target, source.version(),
@@ -403,20 +442,11 @@ public final class PlanningStrategyContextFactory {
     }
 
     private String recommendation(String groupId, String artifactId, String current,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel level) {
-        return recommendation(groupId, artifactId, current, versions, level, UpdateLevelPatternRules.empty());
-    }
-
-    private String recommendation(String groupId, String artifactId, String current,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel level,
-            UpdateLevelPatternRules patternRules) {
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, VersionUpdatePolicy updatePolicy) {
         if (current == null) return null;
-        VersionRecommendation recommendation = recommendations.recommend(groupId, artifactId, current,
-                versions == null ? List.of() : versions.getOrDefault(groupId + ":" + artifactId, List.of()), level,
-                patternRules);
-        if (recommendation.recommendedVersion() == null) return null;
-        return MavenVersionComparator.compareVersions(recommendation.recommendedVersion(), current) > 0
-                ? recommendation.recommendedVersion() : null;
+        return updatePolicy.recommend(groupId, artifactId, current,
+                versions == null ? List.of() : versions.getOrDefault(groupId + ":" + artifactId, List.of()))
+                .recommendedVersion();
     }
 
     private PlanningProject matchingLocalParentProperty(PlanningCandidate candidate, PlanningProject analyzed,

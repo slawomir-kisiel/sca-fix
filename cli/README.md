@@ -10,7 +10,6 @@
 sca-fix-cli <komenda> [opcje]
 
 sca-fix-cli scan [--continue ID | --restart ID] [opcje]
-sca-fix-cli upgrade [opcje]
 sca-fix-cli override-review [opcje]
 sca-fix-cli apply (--plan PLIK | --workspace ID) [opcje]
 ```
@@ -31,19 +30,29 @@ Program wymaga Javy oraz dostępnego polecenia Git. Platforma Maven wymaga takż
 
 ### `scan`
 
-Nowa analiza repozytorium i raportu. Wymaga `--report-source`. Dla źródła `file` wymagany jest także `--report-input`; źródło `owasp` uruchamia plugin Dependency-Check i tworzy raport w workspace.
+Nowa analiza repozytorium i raportu. Standardowo wymaga `--report-source`. Dla źródła `file` wymagany jest także `--report-input`; źródło `owasp` uruchamia plugin [Dependency-Check](https://github.com/dependency-check/DependencyCheck) i tworzy raport w workspace.
+
+Opcja `--update-all` rozszerza `scan` o przygotowanie planu aktualizacji wszystkich
+kwalifikujących się bezpośrednich zależności, zewnętrznych parentów i importowanych
+BOM-ów, z użyciem tego samego `--update-level` i cache wersji. Może być użyta bez
+raportu:
+
+```bash
+sca-fix-cli scan --repository ./checkout --update-all
+sca-fix-cli scan --repository ./checkout --update-all \
+  --report-source file --report-input ./dependency-check-report.json
+sca-fix-cli scan --repository ./checkout --update-all --apply --commit
+```
+
+Bez raportu wykonywane jest wyłącznie planowanie `UPDATE_ALL`; z raportem po tym
+etapie uruchamiane jest również zwykłe planowanie podatności. Przed planowaniem
+raportu zmiany są walidowane na tymczasowych kopiach POM-ów, a bez `--apply`
+checkout pozostaje niezmieniony. Aktualizacje lokalnych projektów, parentów i
+BOM-ów są pomijane. W `config.json` odpowiednikiem parametru jest `updateAll: true`.
 
 ### `override-review`
 
 Uruchamia Discovery, analizę Maven i przegląd właściwości `cve-override.*` oraz powiązanych lokalnych properties. Nie przyjmuje `--report-source` ani `--report-input`.
-
-### `upgrade`
-
-Przygotowuje plan aktualizacji jawnie wersjonowanych deklaracji w źródłowych POM-ach zarządzanych projektów. Nie korzysta z raportu podatności. Zakres projektów można wskazać przez `--projects` lub alias `--properties`; plan jest zapisywany w workspace i stosowany osobnym poleceniem `apply`. Wspólne lokalne properties są aktualizowane jednym wpisem. Zewnętrzne parenty i importowane BOM-y wymagają symulacji effective POM-u; dopóki symulacja nie zaakceptuje takiej zmiany, plugin pomija ją i zapisuje warning.
-
-```bash
-sca-fix-cli upgrade --repository ./checkout --projects com.example:service --update-level MINOR
-```
 
 ### `apply`
 
@@ -58,7 +67,7 @@ sca-fix-cli scan --platform DOTNET --repository ./eShop \
   --report-source file --report-input ./dependency-check-report.json
 ```
 
-Dla `--report-source owasp` CLI uruchamia lokalne polecenie `dependency-check`
+Dla `--report-source owasp` CLI uruchamia lokalne polecenie [`dependency-check`](https://github.com/dependency-check/DependencyCheck)
 bezpośrednio na checkoutcie .NET. Generowane są raporty JSON i HTML, a do
 importu używany jest `reports/owasp/dependency-check-report.json` w workspace.
 Podczas skanowania wykluczane są katalogi `bin`, `obj`, `artifacts` i `.git`.
@@ -106,7 +115,7 @@ Przed `apply` warto wykonać restore, a po zastosowaniu planu uruchomić restore
 : Wczytuje dodatkowe ustawienia z pliku JSON. Opcje przekazane bezpośrednio w CLI nadpisują wartości z tego pliku.
 
 `--repository ŚCIEŻKA|URL`
-: Lokalny checkout Git albo adres repozytorium do użycia przez operację. Przy pracy na istniejącym checkoutcie podaj ścieżkę do jego katalogu.
+: Lokalny checkout Git albo adres repozytorium do użycia przez operację. Domyślnie używany jest bieżący katalog (`.`). Przy pracy na istniejącym checkoutcie możesz podać ścieżkę do jego katalogu.
 
 `--platform MAVEN|DOTNET`
 : Wybiera platformę analizowaną przez pipeline. `MAVEN` jest wartością domyślną i zachowuje dotychczasowe działanie. Wartość jest zapisywana w `config.json` workspace'u i może być ustawiona jako `platform` w pliku konfiguracyjnym.
@@ -202,38 +211,92 @@ Maven `{...}` nie są odszyfrowywane przez CLI i powodują ostrzeżenie. Brak pl
   `CVE_OVERRIDE`; przy braku dopasowania stosowany jest
   `cveOverrideUpdateLevel`.
 
-`--update-level-pattern LISTA`
+`--version-pattern LISTA`
 : Definiuje reguły `groupId:artifactId:regex` dopasowywane do całej wersji.
   Obie wersje muszą pasować przez `Matcher.matches()`, a grupy przechwytujące
-  muszą mieć identyczne wartości. Pattern zastępuje `update-level` i jego
-  regułę `customUpdateLevels` dla dopasowanej biblioteki; nie ma dodatkowego,
-  wbudowanego dopasowania kwalifikatora po `-`.
+  muszą mieć identyczne wartości. Pattern jest dodatkowym filtrem stosowanym
+  po ustaleniu `update-level` i nie zastępuje ani globalnego poziomu, ani
+  reguł `customUpdateLevels`; nie ma dodatkowego, wbudowanego dopasowania
+  kwalifikatora po `-`.
 
-`--cve-override-update-level-pattern LISTA`
-: Analogiczne reguły używane wyłącznie dla rekomendacji `CVE_OVERRIDE`.
+`--cve-override-version-pattern LISTA`
+: Analogiczne dodatkowe filtry używane wyłącznie dla rekomendacji
+  `CVE_OVERRIDE`; nie ustalają poziomu aktualizacji.
 
 Kolejność wyboru poziomu aktualizacji dla biblioteki jest następująca:
 
-1. `--update-level-pattern`, jeśli reguła pasuje do `groupId:artifactId`;
-2. `--custom-update-level`, jeśli reguła pasuje do `groupId:artifactId`;
-3. `--update-level` przekazany w CLI;
-4. `updateLevel` z pliku wskazanego przez `--config`;
-5. `updateLevel` z `workspace/config.json` przy `--continue`;
-6. wartość domyślna `MINOR`.
+1. `--custom-update-level`, jeśli reguła pasuje do `groupId:artifactId`;
+2. `--update-level` przekazany w CLI;
+3. `updateLevel` z pliku wskazanego przez `--config`;
+4. `updateLevel` z `workspace/config.json` przy `--continue`;
+5. wartość domyślna `MINOR`.
 
-Dla strategii `CVE_OVERRIDE` analogiczne reguły z prefiksem
-`cve-override-` są rozpatrywane w pierwszej kolejności. Następnie używany jest
-`cveOverrideUpdateLevel` z CLI, konfiguracji `--config`, konfiguracji workspace’u,
-a na końcu `PATCH`. Dopasowanie przez pattern nie stosuje dodatkowej reguły
-kwalifikatora wersji po znaku `-`; wymagane zachowanie należy opisać bezpośrednio
-w wyrażeniu regularnym.
+Po ustaleniu poziomu aktualizacji kandydat musi spełnić jego ograniczenia
+`MAJOR`, `MINOR` albo `PATCH`. Dopiero potem stosowany jest pasujący
+`--version-pattern`, który może odrzucić wersję niespełniającą wymaganego
+kształtu, np. niezgodnego kwalifikatora lub jego fragmentu. Pattern nie zmienia
+zakresu dozwolonej aktualizacji — jedynie go zawęża.
+
+Dla strategii `CVE_OVERRIDE` poziom jest ustalany z
+`cveOverrideCustomUpdateLevels`, następnie z `cveOverrideUpdateLevel` z CLI,
+konfiguracji `--config`, konfiguracji workspace’u albo — w razie braku tych
+wartości — z poziomu zwykłego, a na końcu z `PATCH`. Dopiero po tym kandydat
+przechodzi oba filtry, jeśli są skonfigurowane: wspólny
+`--version-pattern`, a następnie dodatkowy
+`--cve-override-version-pattern`. Brak dopasowania któregokolwiek filtra
+odrzuca kandydata.
+Pattern nie stosuje dodatkowej reguły kwalifikatora wersji po znaku `-`;
+wymagane zachowanie należy opisać bezpośrednio w wyrażeniu regularnym.
+
+### Wybór rekomendowanej wersji Maven
+
+Poziom `update-level` analizuje pierwsze trzy numery wersji:
+
+- `PATCH` nie zmienia `major` ani `minor`;
+- `MINOR` nie zmienia `major`;
+- `MAJOR` dopuszcza zmianę `major`;
+- brakujący `minor` lub `patch` jest traktowany jako `0`;
+- dodatkowe człony oraz kwalifikator po `-` nie są domyślnie wymagane do
+  zgodności.
+
+Kwalifikator nie musi więc być taki sam. Przykładowo dopuszczalne są zmiany:
+
+```text
+1.2.3-01              -> 1.2.3-03
+1.2.3                 -> 1.2.3.1
+1.2.3-alpha           -> 1.2.3-beta
+2.32-jdk21-SNAPSHOT   -> 2.32-migrated-SNAPSHOT
+```
+
+Wersje są wybierane w kolejności zapisanej w `maven-metadata.xml`. System
+przechodzi od końca tej listy i wybiera pierwszą wersję spełniającą poziom
+aktualizacji oraz aktywny pattern. Jeżeli pierwszą pasującą wersją jest wersja
+bieżąca, rekomendacja nie powstaje. Nie jest wykonywane dodatkowe sortowanie
+według `MavenVersionComparator`.
+
+Przykładowo dla listy:
+
+```text
+2.32-jdk21-SNAPSHOT
+2.32-jdk21-base-SNAPSHOT
+2.32-migrated-SNAPSHOT
+3.49
+```
+
+oraz `update-level=MINOR`, rekomendacją będzie
+`2.32-migrated-SNAPSHOT`, a `3.49` zostanie odrzucone z powodu zmiany major.
+
+Jeżeli konieczne jest ograniczenie kwalifikatora, należy użyć
+`--version-pattern` lub `--cve-override-version-pattern`. Pattern
+jest dopasowywany do całej wersji i może jawnie wymusić zgodność wybranego
+fragmentu.
 
 
 `--ambiguous-strategy STRATEGIA`
-: Sposób wyboru wystąpień, gdy ta sama biblioteka ma wiele ścieżek. Obsługiwane wartości: `SKIP`, `COMMON_SOURCE`, `ALL`, `SHALLOWEST`, `PREFER_ROOT`, `PREFER_DIRECT`. Domyślnie `COMMON_SOURCE`.
+: Sposób wyboru wystąpień, gdy ta sama biblioteka ma wiele ścieżek. Obsługiwane wartości: `ALL`, `SKIP`, `COMMON_SOURCE`. Domyślnie `ALL`.
 
-`--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT`
-: Miejsce zapisu `PARENT_PROPERTY_OVERRIDE`. `PROJECT` (domyślnie) zapisuje override w analizowanym projekcie. `DEEPEST_COMMON_PARENT` wybiera najgłębszy wspólny projekt zarządzany w repozytorium, uwzględniając relacje parent i importowane BOM-y.
+`--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT`
+: Miejsce zapisu `PARENT_PROPERTY_OVERRIDE`. `DEEPEST_PARENT` (domyślnie) wybiera ostatni lokalny projekt przed zewnętrzną granicą źródła wersji. `DEEPEST_COMMON_PARENT` wybiera najgłębszy wspólny projekt zarządzany w repozytorium, a `PROJECT` zapisuje override w analizowanym projekcie.
 
 `--version-info-ttl TTL`
 : Czas przechowywania informacji o wersjach w cache, osobno dla release i snapshot. Przykład: `R1d,S10m` oznacza jeden dzień dla release i 10 minut dla snapshotów.
@@ -245,13 +308,13 @@ w wyrażeniu regularnym.
 : Dodaje przegląd override’ów do zwykłego skanu.
 
 `--apply`
-: Po przygotowaniu planu stosuje go w ramach tego samego skanu. Przy tej opcji nie podaje się `--plan`; do `scan --apply` można także dodać `--commit` i `--push`.
+: Po przygotowaniu planu stosuje go w ramach tego samego skanu. Przy tej opcji nie podaje się `--plan`; do `scan --apply` można także dodać `--commit`, `--branch` i `--push`.
 
 `--disable-strategy LISTA`
 : Wyłącza wskazane strategie podczas stosowania planu. Strategie podaje się po przecinku, np. `CVE_OVERRIDE,DIRECT_DEPENDENCY`. Dostępne tylko dla `apply` lub `scan --apply`.
 
-`--skip LISTA`
-: Pomija wskazane biblioteki przy stosowaniu planu. Reguły mogą wskazywać `groupId`, `groupId:artifactId` lub `groupId:artifactId:version`; wiele reguł rozdziela się przecinkami.
+`--update-skip LISTA`
+: Pomija wskazane biblioteki przy stosowaniu planu. Reguły mogą wskazywać `groupId`, `groupId:artifactId` lub `groupId:artifactId:wzorzecWersji`; `*` oznacza dowolny ciąg znaków. Bez `*` wersja musi być dokładna. Wiele reguł rozdziela się przecinkami.
 
 `--continue ID`
 : Wznawia istniejący workspace i jego stan. Dostępne dla `scan`; wzajemnie wyklucza się z `--restart`. Jeśli workspace zawiera zapisany raport, a nie podano nowego źródła, CLI używa `report.json` z workspace.
@@ -270,20 +333,288 @@ w wyrażeniu regularnym.
 `--commit`
 : Po zastosowaniu zmian tworzy commit.
 
-`--push BRANCH`
-: Wysyła commit na wskazaną gałąź. Wymaga `--commit`; nie można go łączyć z `--ignore-local-changes`.
+`--branch NAZWA`
+: Określa branch roboczy, na który mają zostać zastosowane i ewentualnie wypchnięte zmiany.
+  Jeżeli różni się od bieżącego brancha, CLI tworzy go od bieżącego brancha, wykonuje
+  pipeline, a po zakończeniu wraca na branch bazowy. Istniejący lokalny branch o tej
+  nazwie jest usuwany przed utworzeniem, aby zawsze zaczynać od aktualnej bazy.
+  Bez `--branch` zmiany są wykonywane na bieżącym branchu.
 
-Opcje `--repository`, `--config`, `--workspace-root`, `--poms-root`, `--verbose`, `--proxy-*`, `--disable-strategy` i `--skip` mogą być używane razem z `apply`, z zachowaniem ograniczeń opisanych powyżej.
+`--push no-force|force|force-with-lease`
+: Po commicie wysyła zmiany na zdalne repozytorium. `no-force` wykonuje zwykły push,
+  `force` używa `--force`, a `force-with-lease` używa `--force-with-lease`.
+  Sam `--push` automatycznie włącza `--apply` i `--commit`. Nie można go łączyć
+  z `--ignore-local-changes`. Jeżeli nie podano `--branch`, push dotyczy bieżącego
+  brancha.
+
+Opcje `--repository`, `--config`, `--workspace-root`, `--poms-root`, `--verbose`, `--proxy-*`, `--disable-strategy` i `--update-skip` mogą być używane razem z `apply`, z zachowaniem ograniczeń opisanych powyżej.
 
 ### Przełączniki commit/push dla `scan`
 
-`--commit` i `--push BRANCH` mogą być użyte z `scan --apply`, aby po automatycznym zastosowaniu planu utworzyć commit i wysłać go na branch. Push wymaga commita i jest blokowany, gdy ustawiono `--ignore-local-changes`.
+`--commit`, `--branch` i `--push` mogą być użyte z `scan --apply`, aby po automatycznym
+zastosowaniu planu utworzyć commit i wysłać go na branch. `--push` wymaga commita,
+ale włącza go automatycznie. Przy wskazanym `--branch` CLI wykonuje operację na
+odtworzonym branchu roboczym i po sukcesie wraca na branch bazowy.
+
+## SZCZEGÓŁOWY PRZEWODNIK PO PARAMETRACH
+
+Poniższy rozdział opisuje parametry operacyjnie: jakie wartości przyjmują,
+jak wpływają na pipeline i kiedy warto ich użyć. W przykładach wielowartościowe
+parametry są zapisane jako jedna wartość rozdzielona przecinkami. W PowerShellu
+całą listę najlepiej ująć w pojedynczy cudzysłów, aby znaki `*`, `(` i `)` nie
+zostały zinterpretowane przez powłokę.
+
+### Zakres analizy i wznowienie
+
+`--repository ŚCIEŻKA|URL` wskazuje checkout, na którym wykonywana jest analiza.
+Dla lokalnego checkoutu jest to katalog zawierający `.git`. Adres URL może być
+użyty przez operacje, które potrafią przygotować checkout; przy pracy na już
+istniejącym repozytorium podawaj ścieżkę lokalną.
+
+`--platform MAVEN|DOTNET` wybiera adapter technologii. `MAVEN` jest domyślne,
+a `DOTNET` używa plików `*.csproj`, `project.assets.json`, `Directory.Packages.props`
+i feedów NuGet.
+
+`--projects` ogranicza analizowane projekty. Każdy element ma postać
+`groupId:artifactId`; `*` oznacza dowolny fragment i może wystąpić w obu częściach.
+Elementy rozdziela się przecinkami:
+
+```bash
+--projects 'pl.example:api,pl.example:worker'
+--projects 'pl.example:*'
+--projects '*:*'
+```
+
+Bez `--projects` CLI obejmuje wszystkie widoczne projekty w repozytorium. Lista
+nie jest tylko filtrem raportu: ogranicza też projekty, dla których wykonywane są
+etapy discovery i analiza Maven.
+
+`--managed-external-projects` rozszerza listę projektów traktowanych jako
+zarządzane podczas ustalania strategii zewnętrznych parentów. Używa tego samego
+formatu wildcardów:
+
+```bash
+--managed-external-projects 'com.company:shared-parent,org.springframework.boot:*'
+```
+
+`--continue ID` wznawia workspace, a `--restart ID` rozpoczyna nowy przebieg na
+podstawie jego konfiguracji. Opcje są wzajemnie wykluczające. Przy `--continue`
+parametry są odczytywane z `workspace/config.json`, więc zwykle wystarczy:
+
+```bash
+sca-fix-cli scan --continue 20261212.1
+sca-fix-cli scan --restart 20261212.1 --config ./override.json
+```
+
+`--ignore-local-changes` pozwala analizować checkout z lokalnymi zmianami.
+Może być użyte również przy `apply`, ale wtedy każdy tryb `--push` jest zablokowany.
+
+### Raport podatności
+
+`--report-source file|owasp` wybiera źródło raportu:
+
+```bash
+sca-fix-cli scan --repository ./checkout \
+  --report-source file --report-input ./dependency-check-report.json
+
+sca-fix-cli scan --repository ./checkout \
+  --report-source owasp --nvd-api-key "$env:NVD_API_KEY"
+```
+
+`file` wymaga `--report-input`. `owasp` uruchamia właściwe narzędzie dla
+wybranej platformy: plugin Maven dla `MAVEN` albo [`dependency-check`](https://github.com/dependency-check/DependencyCheck) dla
+`DOTNET`. `--nvd-api-key` przekazuje klucz do skanera; jego wartość może zostać
+pobrana z `NVD_API_KEY` i nie jest prezentowana w logu wartości końcowych.
+
+`--nvd-api-server-id` i `--oss-index-server-id` wskazują identyfikatory
+poświadczeń Maven używane przez OWASP Dependency-Check. Domyślne wartości to
+odpowiednio `nvd` i `ossindex`:
+
+```bash
+--nvd-api-server-id nvd-private --oss-index-server-id ossindex-private
+```
+
+`--dependency-check-version` wybiera wersję pluginu OWASP Dependency-Check,
+np. `--dependency-check-version 12.1.9`. `--report-format` pozostaje opcją
+kompatybilności konfiguracji; pipeline zapisuje raport JSON.
+
+### Poziom aktualizacji
+
+`--update-level MAJOR|MINOR|PATCH` ustala maksymalny zakres zwykłych
+rekomendacji. `PATCH` nie zmienia major ani minor, `MINOR` nie zmienia major,
+a `MAJOR` dopuszcza wszystkie poziomy:
+
+```bash
+--update-level PATCH
+```
+
+`--cve-override-update-level` działa tylko dla strategii `CVE_OVERRIDE` i ma
+niezależny, bezpieczniejszy domyślny poziom `PATCH`. Kolejność ustalania tej
+wartości to: parametr CLI, `cveOverrideUpdateLevel` z `--config`, ta sama
+wartość z konfiguracji workspace, `--update-level`, `updateLevel` z `--config`,
+`updateLevel` z workspace, a na końcu `PATCH`.
+
+Reguły `--custom-update-level` nadpisują poziom dla konkretnej biblioteki.
+Format pojedynczego elementu to `groupId:artifactId:level`; `*` jest wildcardem
+substring, a przy kilku pasujących regułach wygrywa ta z dłuższą częścią literalną:
+
+```bash
+--custom-update-level 'org.springframework.boot:*:PATCH,org.apache.commons:commons-lang3:MINOR'
+```
+
+Reguły `--custom-update-level` określają poziom przed globalnym
+`--update-level`; patterny nie uczestniczą w wyborze poziomu.
+`--cve-override-custom-update-level` ma identyczny format, lecz działa wyłącznie
+dla `CVE_OVERRIDE`:
+
+```bash
+--cve-override-custom-update-level 'org.example:*:PATCH,com.company:legacy:MINOR'
+```
+
+`--version-pattern` przyjmuje `groupId:artifactId:regex`. Regex porównuje
+całą bieżącą i docelową wersję przez `Matcher.matches()`. Wszystkie grupy
+przechwytujące muszą mieć identyczne wartości, co pozwala wymusić zgodność
+wybranego członu wersji:
+
+```bash
+--version-pattern 'com.example.spring.boot:example-starter-parent:.*spring-boot-(\d+)(?:\.\d+).*'
+```
+
+Pattern nie ma pierwszeństwa w wyborze poziomu — jest filtrem wykonywanym po
+`--custom-update-level` i `--update-level`. Jeżeli kwalifikator ma być zgodny,
+trzeba uwzględnić go w regexie; odrzucenie kandydata nie powoduje przejścia na
+inny poziom aktualizacji.
+`--cve-override-version-pattern` jest dodatkowym filtrem tylko dla
+`CVE_OVERRIDE`. W rekomendacji CVE sprawdzany jest również wspólny
+`--version-pattern`:
+
+```bash
+--cve-override-version-pattern 'org.example:library:1\.(\d+)\..*'
+```
+
+Kolejność dla zwykłej rekomendacji jest więc następująca:
+
+1. ustalenie poziomu przez pasujący `--custom-update-level`;
+2. fallback do `--update-level` z CLI, konfiguracji lub workspace, a następnie
+   `MINOR`;
+3. filtrowanie kandydatów przez `--version-pattern`;
+4. dodatkowe filtrowanie kandydatów CVE przez
+   `--cve-override-version-pattern`.
+
+For `scan --update-all`, the same per-coordinate level rules are applied to
+direct dependencies, external parents, imported BOMs, and property-controlled
+declarations. A rule such as `--custom-update-level
+org.apache:*:PATCH` therefore also applies to the dependency or parent being
+updated by `UPDATE_ALL`, not only to libraries from a vulnerability report.
+
+### Wybór wystąpień i miejsce override’u
+
+`--ambiguous-strategy` określa zachowanie, gdy biblioteka ma kilka wystąpień
+lub ścieżek. Dostępne wartości:
+
+| Wartość | Działanie |
+|---|---|
+| `SKIP` | pomija niejednoznaczną bibliotekę i tworzy ostrzeżenie; |
+| `COMMON_SOURCE` | wybiera tylko wystąpienia mające wspólne źródło zmiany; |
+| `ALL` | analizuje wszystkie dopasowane wystąpienia; |
+
+Domyślna wartość to `ALL`. Przykład bezpiecznego pominięcia
+niejednoznacznych ścieżek:
+
+```bash
+--ambiguous-strategy SKIP
+```
+
+`--parent-property-override-strategy` wskazuje, gdzie zapisać override property,
+gdy wersja pochodzi z zewnętrznego parenta:
+
+| Wartość | Działanie |
+|---|---|
+| `PROJECT` | zapis w projekcie, dla którego utworzono plan; |
+| `DEEPEST_COMMON_PARENT` | zapis w najgłębszym wspólnym lokalnym parentcie; |
+| `DEEPEST_PARENT` | zapis w najbliższym źródłu, ostatnim lokalnym parentcie przed granicą zewnętrzną. |
+
+`DEEPEST_PARENT` jest wartością domyślną:
+
+```bash
+--parent-property-override-strategy DEEPEST_PARENT
+```
+
+### Zastosowanie planu
+
+`--disable-strategy` przyjmuje listę strategii, które mają zostać pominięte
+wyłącznie podczas `apply` lub `scan --apply`. Pozostałe strategie nadal mogą
+być planowane:
+
+```bash
+--disable-strategy 'CVE_OVERRIDE,UPGRADE_EXT_PARENT'
+```
+
+`--update-skip` przyjmuje listę selektorów bibliotek. Selektor może oznaczać cały
+groupId, parę groupId/artifactId albo dokładny wzorzec wersji z wildcardem `*`:
+
+```bash
+--update-skip 'com.google.guava,org.apache:commons-collections4,org.wso2:test-unit:3.*'
+```
+
+W tym przykładzie pomijane są wszystkie biblioteki z `com.google.guava`,
+`org.apache:commons-collections4` oraz wersje `org.wso2:test-unit` pasujące do
+wzorca `3.*`. `--update-skip` nie usuwa pozycji z planu; blokuje ich zastosowanie.
+
+`--apply` dołączone do `scan` automatycznie stosuje wygenerowany plan. Można
+połączyć je z `--commit`, `--branch` i `--push`:
+
+```bash
+sca-fix-cli scan --repository ./checkout --report-source file \
+  --report-input ./report.json --apply \
+  --disable-strategy CVE_OVERRIDE --update-skip 'org.legacy:*' \
+  --branch security-updates --push no-force
+```
+
+### Cache, proxy i wydajność
+
+`--version-info-ttl R1d,S10m` ustawia TTL informacji o wersjach: `R` dla release,
+`S` dla snapshot. Przykład oznacza jeden dzień dla release i 10 minut dla snapshot.
+
+`--threads LICZBA` ustala równoległość analizy Maven, np. `--threads 5`.
+`--proxy-host`, `--proxy-port`, `--proxy-username` i `--proxy-password` jawnie
+konfigurują proxy. Host i port są wymagane razem, a poświadczenia tylko wtedy,
+gdy proxy wymaga logowania:
+
+```bash
+--proxy-host proxy.example.com --proxy-port 8080 \
+--proxy-username build --proxy-password "$env:PROXY_PASSWORD"
+```
+
+Jeżeli proxy nie podano w CLI, używane są wartości z konfiguracji workspace,
+`--config`, a następnie z Maven `settings.xml` zgodnie z konfiguracją aplikacji.
+
+### Pliki konfiguracyjne i priorytet
+
+Parametry można przekazać przez JSON wskazany `--config` albo zapisać w workspace.
+Priorytet jest następujący: wartości domyślne, workspace `config.json`, plik
+`--config`, a na końcu parametry podane bezpośrednio w CLI. Nazwy JSON używają
+camelCase, np. `ambiguousStrategy`, `parentPropertyOverrideStrategy` oraz
+`customUpdateLevels`.
 
 ## KONFIGURACJA JSON
 
+Ustawienia workflow publikacji można również zapisać w konfiguracji jako `branch`
+i `push`. Przykładowo:
+
+```json
+{
+  "branch": "dependency-updates",
+  "push": "force-with-lease"
+}
+```
+
+`push` przyjmuje wartości `no-force`, `force` albo `force-with-lease`. Ustawienie
+`push` włącza automatycznie zastosowanie planu i commit; `branch` jest opcjonalny.
+
 Reguły poziomu aktualizacji można zapisać jako tablice `customUpdateLevels` oraz
-`cveOverrideCustomUpdateLevels`, `updateLevelPatterns` oraz
-`cveOverrideUpdateLevelPatterns`, np.:
+`cveOverrideCustomUpdateLevels`, `versionPatterns` oraz
+`cveOverrideVersionPatterns`, np.:
 
 ```json
 {
@@ -291,12 +622,12 @@ Reguły poziomu aktualizacji można zapisać jako tablice `customUpdateLevels` o
   "customUpdateLevels": ["org.springframework.boot:*:PATCH"],
   "cveOverrideUpdateLevel": "PATCH",
   "cveOverrideCustomUpdateLevels": ["org.apache:*:PATCH"],
-  "updateLevelPatterns": ["org.example:library:.*-line-(\\d+)-.*"],
-  "cveOverrideUpdateLevelPatterns": ["org.example:library:.*-line-(\\d+)-.*"]
+  "versionPatterns": ["org.example:library:.*-line-(\\d+)-.*"],
+  "cveOverrideVersionPatterns": ["org.example:library:.*-line-(\\d+)-.*"]
 }
 ```
 
-Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `managedExternalProjects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `updateLevelPatterns`, `cveOverrideUpdateLevelPatterns`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `skipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
+Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `managedExternalProjects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `versionPatterns`, `cveOverrideVersionPatterns`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `updateSkipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
 
 W konfiguracji JSON parametr ma nazwę `threads` i przyjmuje dodatnią liczbę całkowitą.
 
@@ -310,12 +641,21 @@ Przykład:
   "reportSource": "file",
   "reportInput": "C:/reports/dependency-check-report.json",
   "updateLevel": "MINOR",
-  "parentPropertyOverrideStrategy": "PROJECT",
+  "parentPropertyOverrideStrategy": "DEEPEST_PARENT",
   "threads": 5
 }
 ```
 
-Kolejność pierwszeństwa ustawień: wartości domyślne, konfiguracja workspace’u, `--config`, a następnie opcje CLI. Dla ustawień proxy wartości z `settings.xml` Maven mogą być użyte jako źródło niższego priorytetu.
+Kolejność pierwszeństwa ustawień: wartości domyślne, konfiguracja workspace'u, `--config`, a następnie opcje CLI. Dla ustawień proxy wartości z `settings.xml` Maven mogą być użyte jako źródło niższego priorytetu. Opcje branch/push można zapisać jako `branch` i `push`.
+
+Parametry listowe są scalane zamiast nadpisywane. Wartości z późniejszego źródła
+są dopisywane po wcześniejszych, a duplikaty usuwane z zachowaniem pierwszego
+wystąpienia. Dotyczy to `projects`, `disableStrategy`, `updateSkipLibraries`,
+`customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `versionPatterns`,
+`cveOverrideVersionPatterns`, `rejectPatterns`,
+`cveOverrideRejectPatterns` oraz `managedExternalProjects`. Listy można podawać
+jako tablice JSON albo jako wartości rozdzielane przecinkami. Domyślne
+`projects=["*"]` jest zastępowane przez pierwszą jawnie podaną listę projektów.
 
 ## PRZYKŁADY
 
@@ -371,7 +711,7 @@ Stosuje plan zapisany w workspace, bez tworzenia commita.
 ### Zastosowanie z pominięciem strategii lub bibliotek
 
 ```text
-sca-fix-cli apply --workspace 20261129-120000 --disable-strategy CVE_OVERRIDE --skip org.example:legacy-lib
+sca-fix-cli apply --workspace 20261129-120000 --disable-strategy CVE_OVERRIDE --update-skip org.example:legacy-lib
 ```
 
 Nie stosuje wpisów `CVE_OVERRIDE` i pomija zmiany dotyczące wskazanego artefaktu.
@@ -383,14 +723,44 @@ sca-fix-cli apply --repository ./checkout --plan ./plan.json --commit
 ```
 
 Plan jest czytany z pliku, zmiany są nakładane, a następnie zapisywane w commicie.
+Treść commita zawiera tabelę `Plan` z pozycjami zastosowanymi w tym commicie
+oraz kolumnami `Dependency`, `Current`, `Target`, `Project` i `Strategy`.
+
+Własny komunikat można zdefiniować przez `--commit-message-pattern` albo
+`commitMessagePattern` w konfiguracji JSON. Obsługiwane znaczniki to:
+`${current.date}` (`yyyy-MM-dd`), `${current.time}` (`HH:mm:ss`),
+`${current.datetime}`, `${current.branch}`, `${target.branch}`,
+`${current.commit}`, `${plan.id}`, `${plan.table}` (alias `${plan}`) oraz
+`${plan.list}`. Sekwencje `\n` i `\t` są zamieniane na nową linię i tabulator.
+Tabela i lista obejmują wyłącznie pozycje `APPLIED`. Przykład:
+
+```text
+sca-fix-cli scan --apply --commit --commit-message-pattern "SCA-Fix ${current.datetime} on ${current.commit}:\n${plan.table}"
+```
 
 ### Commit i push po automatycznym zastosowaniu
 
 ```text
-sca-fix-cli scan --repository ./checkout --report-source file --report-input ./report.json --apply --commit --push security-updates
+sca-fix-cli scan --repository ./checkout --report-source file --report-input ./report.json --branch security-updates --push no-force
 ```
 
-Po skanowaniu CLI stosuje plan, tworzy commit i wysyła go na branch `security-updates`. Push wymaga czystego checkoutu i nie może być łączony z `--ignore-local-changes`.
+Po skanowaniu CLI stosuje plan, tworzy commit i wysyła go na branch `security-updates`.
+Tryb `no-force` jest zwykłym pushem; można go zastąpić `force` albo
+`force-with-lease`. Push nie może być łączony z `--ignore-local-changes`.
+
+Przykład idempotentnego uruchomienia na branchu przeznaczonym dla pull requesta:
+
+```text
+sca-fix-cli scan --repository ./checkout --report-source file \
+  --report-input ./report.json --branch dependency-updates \
+  --push force-with-lease
+```
+
+Jeżeli `dependency-updates` różni się od bieżącego brancha, CLI odtwarza lokalny
+branch od aktualnej bazy, wykonuje `apply`, commit i push, a następnie wraca na
+branch bazowy. Ponowne uruchomienie z tym samym `--branch` aktualizuje ten sam
+branch z bieżącej bazy. W przypadku niepowodzenia pipeline próbuje przywrócić
+branch bazowy i wycofać lokalne zmiany.
 
 ## KODY ZAKOŃCZENIA
 
@@ -412,7 +782,7 @@ Po skanowaniu CLI stosuje plan, tworzy commit i wysyła go na branch `security-u
 
 ## INTERPRETACJA KODU WYJŚCIA
 
-Opcja `--result SUCCESS|UPGRADE` jest dostępna dla `scan`, `upgrade` oraz
+Opcja `--result SUCCESS|UPGRADE` jest dostępna dla `scan` oraz
 `override-review`. Domyślny tryb `SUCCESS` zachowuje standardowe kody: `0` oznacza
 brak ostrzeżeń i błędów, `1` ostrzeżenia bez błędów, a `2` błąd.
 
@@ -426,6 +796,20 @@ Przykłady użycia w skryptach:
 
 ```text
 sca-fix-cli scan --repository ./checkout --report-source file --report-input ./report.json --result UPGRADE
-sca-fix-cli upgrade --repository ./checkout --result UPGRADE
+sca-fix-cli scan --repository ./checkout --update-all --result UPGRADE
 sca-fix-cli override-review --repository ./checkout --result UPGRADE
 ```
+### Wzorce odrzucania wersji
+
+`--reject-pattern` przyjmuje reguły `groupId:artifactId:versionRegex`. Wildcard
+`*` działa w `groupId` i `artifactId`, a regex wersji jest sprawdzany przez
+`Matcher.find()`. Przykład:
+
+```shell
+sca-fix-cli scan --reject-pattern "*:*:(?i)(alfa|beta|snapshot)"
+```
+
+`--cve-override-reject-pattern` dodaje reguły używane dla `CVE_OVERRIDE`.
+Globalne `--reject-pattern` obowiązują również w tej ścieżce; przy braku reguł
+CVE działa fallback do reguł globalnych. W `config.json` odpowiednikiem są
+tablice `rejectPatterns` i `cveOverrideRejectPatterns`.

@@ -142,7 +142,9 @@ class PlanningServiceTest {
         PlanDocument plan = new PlanningPlanAssembler().assemble(List.of(first, second), List.of(), List.of(),
                 repository, COMMIT, UpdateLevel.MINOR, 1, 1, 1, 0).plan();
 
-        assertTrue(plan.items().isEmpty());
+        assertEquals(2, plan.items().size());
+        assertTrue(plan.items().stream().allMatch(item -> item.errors().stream()
+                .anyMatch(issue -> issue.reason().equals("PLAN_CHANGE_CONFLICT"))));
         assertEquals("PLAN_CHANGE_CONFLICT", plan.errors().get(0).reason());
     }
 

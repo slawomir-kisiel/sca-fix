@@ -32,6 +32,17 @@ class CustomUpdateLevelRulesTest {
     }
 
     @Test
+    void usesFallbackOnlyWhenThePrimaryRulesDoNotMatch() {
+        CustomUpdateLevelRules regular = CustomUpdateLevelRules.parse(List.of("org.apache:*:PATCH"));
+        CustomUpdateLevelRules cve = CustomUpdateLevelRules.parse(List.of("org.apache:commons-lang:MAJOR"))
+                .withFallback(regular);
+
+        assertEquals(UpdateLevel.MAJOR, cve.resolve("org.apache", "commons-lang", UpdateLevel.MINOR));
+        assertEquals(UpdateLevel.PATCH, cve.resolve("org.apache", "commons-io", UpdateLevel.MINOR));
+        assertEquals(UpdateLevel.MINOR, cve.resolve("org.example", "library", UpdateLevel.MINOR));
+    }
+
+    @Test
     void rejectsMalformedRules() {
         assertThrows(IllegalArgumentException.class,
                 () -> CustomUpdateLevelRules.parse(List.of("org.example:library")));

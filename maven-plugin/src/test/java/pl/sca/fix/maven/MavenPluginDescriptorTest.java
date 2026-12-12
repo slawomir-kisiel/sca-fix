@@ -13,7 +13,6 @@ class MavenPluginDescriptorTest {
             assertTrue(descriptor != null, "Maven plugin descriptor should be generated");
             String xml = new String(descriptor.readAllBytes(), StandardCharsets.UTF_8);
             assertTrue(xml.contains("<goal>scan</goal>"));
-            assertTrue(xml.contains("<goal>upgrade</goal>"));
             assertTrue(xml.contains("<goal>override-review</goal>"));
             assertTrue(xml.contains("<goal>apply</goal>"));
             assertTrue(xml.contains("<goal>help</goal>"));

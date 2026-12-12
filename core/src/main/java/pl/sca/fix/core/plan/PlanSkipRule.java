@@ -2,14 +2,15 @@ package pl.sca.fix.core.plan;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /** A rule that prevents applying a plan item for a matching library coordinate. */
-public record PlanSkipRule(String groupId, String artifactId, String versionPrefix) {
+public record PlanSkipRule(String groupId, String artifactId, String versionPattern) {
     public PlanSkipRule {
         groupId = required(groupId, "groupId");
         artifactId = optional(artifactId);
-        versionPrefix = optional(versionPrefix);
-        if (artifactId == null && versionPrefix != null) {
+        versionPattern = optional(versionPattern);
+        if (artifactId == null && versionPattern != null) {
             throw new IllegalArgumentException("Version requires artifactId");
         }
     }
@@ -37,9 +38,32 @@ public record PlanSkipRule(String groupId, String artifactId, String versionPref
 
     public boolean matches(PlanItem item) {
         if (item == null || item.artifact() == null) return false;
-        if (!groupId.equals(item.artifact().groupId())) return false;
-        if (artifactId != null && !artifactId.equals(item.artifact().artifactId())) return false;
-        return versionPrefix == null || (item.currentVersion() != null && item.currentVersion().startsWith(versionPrefix));
+        return matches(item.artifact().groupId(), item.artifact().artifactId(), item.currentVersion());
+    }
+
+    /** Matches a raw coordinate used by update-all before a PlanItem exists. */
+    public boolean matches(String actualGroupId, String actualArtifactId, String actualVersion) {
+        if (!matchesField(groupId, actualGroupId)) return false;
+        if (artifactId != null && !matchesField(artifactId, actualArtifactId)) return false;
+        if (versionPattern == null) return true;
+        if (actualVersion == null) return false;
+        return glob(versionPattern, actualVersion);
+    }
+
+    private static boolean matchesField(String pattern, String value) {
+        if (value == null) return false;
+        return pattern.indexOf('*') >= 0 ? glob(pattern, value) : pattern.equals(value);
+    }
+
+    private static boolean glob(String pattern, String value) {
+        StringBuilder regex = new StringBuilder("^");
+        int start = 0;
+        for (int wildcard = pattern.indexOf('*'); wildcard >= 0; wildcard = pattern.indexOf('*', start)) {
+            regex.append(Pattern.quote(pattern.substring(start, wildcard))).append(".*");
+            start = wildcard + 1;
+        }
+        regex.append(Pattern.quote(pattern.substring(start))).append('$');
+        return Pattern.matches(regex.toString(), value);
     }
 
     private static String required(String value, String field) {

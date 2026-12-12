@@ -75,6 +75,16 @@ public final class PlanApplyService {
                 results.add(new PlanApplyItemResult(item.itemId(), item.status(), false, "", item.errorMessage()));
                 continue;
             }
+            if (!item.errors().isEmpty()) {
+                String message = item.errors().stream().map(PlanIssue::message)
+                        .reduce((left, right) -> left + "; " + right).orElse("Plan item is blocked by validation errors");
+                failed++;
+                updated.add(copy(item, "FAILED", message));
+                results.add(new PlanApplyItemResult(item.itemId(), "FAILED", false, "", message));
+                LOG.warn("Skipping blocked plan item itemId={} reason=PLAN_ITEM_ERRORS message={}",
+                        item.itemId(), message);
+                continue;
+            }
             planned++;
             LOG.info("Applying plan item itemId={} strategy={} pomPath={}", item.itemId(), item.strategy(), item.project().pomPath());
             try {

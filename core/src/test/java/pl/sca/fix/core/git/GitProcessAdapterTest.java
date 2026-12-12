@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import pl.sca.fix.core.port.PortException;
+import pl.sca.fix.core.port.GitPushMode;
 import pl.sca.fix.core.port.ProcessRequest;
 import pl.sca.fix.core.port.ProcessResult;
 import pl.sca.fix.core.port.ProcessRunnerPort;
@@ -81,6 +82,25 @@ class GitProcessAdapterTest {
         assertEquals(List.of("git", "clone", "--branch", "main", "https://example.test/project.git",
                 Path.of("work/project").toAbsolutePath().normalize().toString()),
                 runner.commands().get(0).command());
+    }
+
+    @Test
+    void rendersAllPushModesAsGitOptions() {
+        RecordingRunner runner = new RecordingRunner(
+                new ProcessResult(0, "", "", Duration.ZERO, false),
+                new ProcessResult(0, "", "", Duration.ZERO, false),
+                new ProcessResult(0, "", "", Duration.ZERO, false));
+        GitProcessAdapter git = new GitProcessAdapter(runner);
+
+        git.push(Path.of("checkout"), "fixes", GitPushMode.NO_FORCE);
+        git.push(Path.of("checkout"), "fixes", GitPushMode.FORCE);
+        git.push(Path.of("checkout"), "fixes", GitPushMode.FORCE_WITH_LEASE);
+
+        assertEquals(List.of(
+                List.of("git", "push", "origin", "fixes"),
+                List.of("git", "push", "--force", "origin", "fixes"),
+                List.of("git", "push", "--force-with-lease", "origin", "fixes")),
+                runner.commands().stream().map(ProcessRequest::command).toList());
     }
 
     private static final class RecordingRunner implements ProcessRunnerPort {

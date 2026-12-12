@@ -16,7 +16,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import pl.sca.fix.core.port.ReportDocument;
 
 public final class CheckmarxJsonAdapter implements ScanReportAdapter {
-    private static final Pattern IMPROVED_PACKAGE = Pattern.compile("^Maven-([^:]+):(.+)-(\\d[\\w.+-]*)$");
+    private static final Pattern IMPROVED_PACKAGE = Pattern.compile("^Maven-([^:]+):(.+?)-(\\d[\\w.+-]*)$");
 
     @Override public String format() { return "CHECKMARX"; }
 

@@ -24,7 +24,6 @@ import pl.sca.fix.core.maven.MavenVersionComparator;
 import pl.sca.fix.core.maven.DependencyTreeNode;
 import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.maven.VersionRecommendation;
-import pl.sca.fix.core.maven.VersionRecommendationService;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.port.MavenEffectivePomRequest;
 import pl.sca.fix.core.port.MavenPort;
@@ -48,7 +47,6 @@ public final class PlanningOverrideReviewer {
     private final MavenPort maven;
     private final EffectivePomParser parser;
     private final PomSourceModelReader sourceReader;
-    private final VersionRecommendationService recommendations = new VersionRecommendationService();
     private final Path probeDirectory;
 
     public PlanningOverrideReviewer(FileSystemPort files, MavenPort maven, Path probeDirectory) {
@@ -87,6 +85,14 @@ public final class PlanningOverrideReviewer {
             Map<String, List<VersionCacheDocument.VersionEntry>> versions,
             Path repository, String commitSha, UpdateLevel updateLevel,
             UpdateLevelPatternRules patternRules) {
+        return review(projects, trees, versions, repository, commitSha, updateLevel, patternRules,
+                RejectPatternRules.empty());
+    }
+
+    public PlanningOverrideReviewResult review(List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            Path repository, String commitSha, UpdateLevel updateLevel,
+            UpdateLevelPatternRules patternRules, RejectPatternRules rejectRules) {
         LOG.info("Starting OverrideReview repository={} projects={}", repository,
                 projects == null ? 0 : projects.size());
         List<OverrideReviewEntry> entries = new ArrayList<>();
@@ -112,7 +118,7 @@ public final class PlanningOverrideReviewer {
             for (OverrideDeclaration declaration : declarations(project.pomPath())) {
                 OverrideReviewEntry entry;
                 List<DirectUpdate> updates = directUpdates(project, trees, versions, declaration, updateLevel,
-                        patternRules);
+                        patternRules, rejectRules);
                 updates = commonPropertyUpdates(updates, warnings, project, declaration);
                 try {
                     ProbeResult probe = reviewOne(project, declaration, updates, commitSha);
@@ -294,7 +300,10 @@ public final class PlanningOverrideReviewer {
     private List<DirectUpdate> directUpdates(PlanningProject project, List<ProjectTree> trees,
                                              Map<String, List<VersionCacheDocument.VersionEntry>> versions,
                                              OverrideDeclaration declaration, UpdateLevel updateLevel,
-                                             UpdateLevelPatternRules patternRules) {
+                                             UpdateLevelPatternRules patternRules,
+                                             RejectPatternRules rejectRules) {
+        VersionUpdatePolicy updatePolicy = new DefaultVersionUpdatePolicy(updateLevel,
+                CustomUpdateLevelRules.empty(), patternRules, rejectRules);
         ProjectTree tree = (trees == null ? List.<ProjectTree>of() : trees).stream()
                 .filter(item -> item.projectId().equals(project.projectId())).findFirst().orElse(null);
         if (tree == null) return List.of();
@@ -308,9 +317,8 @@ public final class PlanningOverrideReviewer {
             if (dependency == null || dependency.version() == null) continue;
             Source source = source(project.pomPath(), dependency.groupId(), dependency.artifactId());
             if (source == null || source.propertyName() == null && source.literalVersion() == null) continue;
-            VersionRecommendation recommendation = recommendations.recommend(dependency.groupId(), dependency.artifactId(),
-                    dependency.version(), versions == null ? List.of() : versions.getOrDefault(key, List.of()), updateLevel,
-                    patternRules);
+            VersionRecommendation recommendation = updatePolicy.recommend(dependency.groupId(), dependency.artifactId(),
+                    dependency.version(), versions == null ? List.of() : versions.getOrDefault(key, List.of()));
             if (recommendation.recommendedVersion() == null) continue;
             result.add(new DirectUpdate(dependency.groupId(), dependency.artifactId(), dependency.version(),
                     recommendation.recommendedVersion(), source.strategy(), source.propertyName(),

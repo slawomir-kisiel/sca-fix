@@ -24,7 +24,7 @@ public record PlanningStrategyContext(
         declarationOwnership = declarationOwnership == null ? VersionSourceOwnership.UNKNOWN : declarationOwnership;
         propertyOwnership = propertyOwnership == null ? VersionSourceOwnership.UNKNOWN : propertyOwnership;
         parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
-                ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
+                ? ParentPropertyOverrideStrategy.DEEPEST_PARENT : parentPropertyOverrideStrategy;
     }
 
     public enum VersionSourceOwnership {

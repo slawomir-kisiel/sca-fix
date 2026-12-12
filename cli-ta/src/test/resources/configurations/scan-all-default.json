@@ -1,0 +1,7 @@
+{
+  "reportSource": "file",
+  "updateLevel": "MINOR",
+  "cveOverrideUpdateLevel": "MINOR",
+  "overrideReview": false,
+  "projects": ["*"]
+}

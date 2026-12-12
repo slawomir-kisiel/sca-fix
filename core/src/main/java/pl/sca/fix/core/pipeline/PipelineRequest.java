@@ -7,6 +7,7 @@ import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.ManagedExternalProjectRules;
+import pl.sca.fix.core.plan.RejectPatternRules;
 import pl.sca.fix.core.report.UpdateLevel;
 
 public record PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
@@ -17,7 +18,7 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                               List<String> disabledStrategies, List<String> skipLibraries,
                               UpdateLevel cveOverrideUpdateLevel,
                               ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-                              boolean upgradeAll,
+                              boolean updateAll,
                               List<String> customUpdateLevels,
                               List<String> cveOverrideCustomUpdateLevels,
                               List<String> updateLevelPatterns,
@@ -27,7 +28,10 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                               String ambiguousStrategy, String versionInfoTtl, boolean verbose, int threads,
                               String resultMode, String nvdApiKey, String nvdApiServerId, String ossIndexServerId,
                               String dependencyCheckVersion, String reportFormat, String pushBranch,
-                              BuildPlatform platform) {
+                              BuildPlatform platform,
+                              List<String> rejectPatterns, List<String> cveOverrideRejectPatterns,
+                              String branch, String pushMode, String commitMessagePattern) {
+    /** Compatibility overload for callers compiled before branch publication settings existed. */
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
                            boolean overrideReview, boolean reportAvailable, boolean apply,
@@ -36,13 +40,39 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                            List<String> disabledStrategies, List<String> skipLibraries,
                            UpdateLevel cveOverrideUpdateLevel,
                            ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
-                           boolean upgradeAll) {
+                           boolean updateAll, List<String> customUpdateLevels,
+                           List<String> cveOverrideCustomUpdateLevels, List<String> updateLevelPatterns,
+                           List<String> cveOverrideUpdateLevelPatterns, List<String> managedExternalProjects,
+                           String reportSource, String reportInput, String reportOutput, String plan,
+                           String ambiguousStrategy, String versionInfoTtl, boolean verbose, int threads,
+                           String resultMode, String nvdApiKey, String nvdApiServerId, String ossIndexServerId,
+                           String dependencyCheckVersion, String reportFormat, String pushBranch,
+                           BuildPlatform platform, List<String> rejectPatterns,
+                           List<String> cveOverrideRejectPatterns) {
         this(workspaceId, repository, workspaceRoot, pomsRoot, projects, updateLevel, mode, overrideReview,
                 reportAvailable, apply, commit, push, ignoreLocalChanges, proxyHost, proxyPort, proxyUsername,
                 proxyPassword, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
-                parentPropertyOverrideStrategy, upgradeAll, List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
+                parentPropertyOverrideStrategy, updateAll, customUpdateLevels, cveOverrideCustomUpdateLevels,
+                updateLevelPatterns, cveOverrideUpdateLevelPatterns, managedExternalProjects, reportSource,
+                reportInput, reportOutput, plan, ambiguousStrategy, versionInfoTtl, verbose, threads, resultMode,
+                nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat, pushBranch,
+                platform, rejectPatterns, cveOverrideRejectPatterns, null, null, null);
+    }
+    public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
+                           List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
+                           boolean overrideReview, boolean reportAvailable, boolean apply,
+                           boolean commit, boolean push, boolean ignoreLocalChanges,
+                           String proxyHost, Integer proxyPort, String proxyUsername, String proxyPassword,
+                           List<String> disabledStrategies, List<String> skipLibraries,
+                           UpdateLevel cveOverrideUpdateLevel,
+                           ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
+                           boolean updateAll) {
+        this(workspaceId, repository, workspaceRoot, pomsRoot, projects, updateLevel, mode, overrideReview,
+                reportAvailable, apply, commit, push, ignoreLocalChanges, proxyHost, proxyPort, proxyUsername,
+                proxyPassword, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
+                parentPropertyOverrideStrategy, updateAll, List.of(), List.of(), List.of(), List.of(), List.of(),
+                null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
     }
 
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
@@ -51,10 +81,10 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                            boolean commit, boolean push, boolean ignoreLocalChanges) {
         this(workspaceId, repository, workspaceRoot, pomsRoot, projects, updateLevel, mode,
                 overrideReview, reportAvailable, apply, commit, push, ignoreLocalChanges, null, null, null, null,
-                List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
+                List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_PARENT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
+                null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
     }
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
@@ -65,10 +95,10 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
         this(workspaceId, repository, workspaceRoot, pomsRoot, projects, updateLevel, mode,
                 overrideReview, reportAvailable, apply, commit, push, ignoreLocalChanges,
                 proxyHost, proxyPort, proxyUsername, proxyPassword, disabledStrategies, skipLibraries,
-                UpdateLevel.PATCH, ParentPropertyOverrideStrategy.PROJECT, false,
+                UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_PARENT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
+                null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
     }
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
@@ -80,10 +110,10 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
         this(workspaceId, repository, workspaceRoot, pomsRoot, projects, updateLevel, mode, overrideReview,
                 reportAvailable, apply, commit, push, ignoreLocalChanges, proxyHost, proxyPort, proxyUsername,
                 proxyPassword, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
-                ParentPropertyOverrideStrategy.PROJECT, false,
+                ParentPropertyOverrideStrategy.DEEPEST_PARENT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
+                null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
     }
     public PipelineRequest(String workspaceId, Path repository, Path workspaceRoot, Path pomsRoot,
                            List<String> projects, UpdateLevel updateLevel, PipelineMode mode,
@@ -98,8 +128,8 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
                 proxyPassword, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
                 parentPropertyOverrideStrategy, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
-                null, null, null, null, "COMMON_SOURCE", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN);
+                null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
     }
     public PipelineRequest {
         if (mode == PipelineMode.CONTINUE && repository == null && workspaceRoot == null && pomsRoot == null) {
@@ -120,7 +150,15 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
         updateLevelPatterns = UpdateLevelPatternRules.parse(updateLevelPatterns).descriptors();
         cveOverrideUpdateLevelPatterns = UpdateLevelPatternRules.parse(cveOverrideUpdateLevelPatterns).descriptors();
         managedExternalProjects = ManagedExternalProjectRules.parse(managedExternalProjects).descriptors();
-        ambiguousStrategy = ambiguousStrategy == null || ambiguousStrategy.isBlank() ? "COMMON_SOURCE" : ambiguousStrategy.trim();
+        rejectPatterns = RejectPatternRules.parse(rejectPatterns).descriptors();
+        cveOverrideRejectPatterns = RejectPatternRules.parse(cveOverrideRejectPatterns).descriptors();
+        commitMessagePattern = commitMessagePattern == null || commitMessagePattern.isBlank()
+                ? null : commitMessagePattern;
+        branch = branch == null || branch.isBlank() ? null : branch.trim();
+        pushMode = pushMode == null || pushMode.isBlank() ? null : pushMode.trim().toLowerCase();
+        if (pushMode != null && !List.of("no-force", "force", "force-with-lease").contains(pushMode))
+            throw new IllegalArgumentException("Unsupported push mode: " + pushMode);
+        ambiguousStrategy = ambiguousStrategy == null || ambiguousStrategy.isBlank() ? "ALL" : ambiguousStrategy.trim();
         versionInfoTtl = versionInfoTtl == null || versionInfoTtl.isBlank() ? "R1d,S10m" : versionInfoTtl.trim();
         threads = threads < 1 ? 1 : threads;
         resultMode = resultMode == null || resultMode.isBlank() ? "SUCCESS" : resultMode.trim();
@@ -131,12 +169,12 @@ public record PipelineRequest(String workspaceId, Path repository, Path workspac
         reportFormat = reportFormat == null || reportFormat.isBlank() ? "json" : reportFormat.trim();
         platform = platform == null ? BuildPlatform.MAVEN : platform;
         parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
-                ? ParentPropertyOverrideStrategy.PROJECT : parentPropertyOverrideStrategy;
+                ? ParentPropertyOverrideStrategy.DEEPEST_PARENT : parentPropertyOverrideStrategy;
         updateLevel = updateLevel == null ? UpdateLevel.MINOR : updateLevel;
         mode = mode == null ? PipelineMode.NEW : mode;
         if (mode != PipelineMode.NEW && (workspaceId == null || workspaceId.isBlank()))
             throw new IllegalArgumentException("workspaceId is required for continue/restart");
-        if (mode != PipelineMode.CONTINUE && !reportAvailable && !overrideReview && !apply && !upgradeAll)
+        if (mode != PipelineMode.CONTINUE && !reportAvailable && !overrideReview && !apply && !updateAll)
             throw new IllegalArgumentException("Report is required unless overrideReview is enabled");
         if (push && !commit) throw new IllegalArgumentException("push requires commit");
         if (push && ignoreLocalChanges) throw new IllegalArgumentException("push is blocked with ignoreLocalChanges");

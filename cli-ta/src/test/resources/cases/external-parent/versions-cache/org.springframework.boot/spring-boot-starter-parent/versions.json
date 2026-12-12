@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 2,
+  "schemaVersion": 3,
   "groupId": "org.springframework.boot",
   "artifactId": "spring-boot-starter-parent",
   "repositories": [
@@ -19,7 +19,8 @@
         "versions": [],
         "error": null
       },
-      "blockedUntil": null
+      "blockedUntil": null,
+      "allVersions": ["3.3.5", "3.4.0", "3.5.0"]
     }
   ]
 }

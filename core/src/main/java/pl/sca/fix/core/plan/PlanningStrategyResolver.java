@@ -48,10 +48,10 @@ public final class PlanningStrategyResolver {
             if (context.propertyOwnership() == PlanningStrategyContext.VersionSourceOwnership.FOREIGN_PROJECT
                     || context.declarationOwnership() == PlanningStrategyContext.VersionSourceOwnership.FOREIGN_PROJECT) {
                 strategy = PlanningStrategy.CVE_OVERRIDE;
-                target = candidate.project();
+                target = overrideTarget(candidate, context);
             } else if (context.conflictingPropertyId()) {
                 strategy = PlanningStrategy.CVE_OVERRIDE;
-                target = candidate.project();
+                target = overrideTarget(candidate, context);
                 warnings.add(new PlanIssue("PROPERTY_ID_CONFLICT", "property=" + source.propertyName()
                         + " does not identify the same groupId:artifactId in project=" + candidate.project().projectId()));
             } else if (context.matchingParentPropertyProject() != null) {
@@ -82,7 +82,7 @@ public final class PlanningStrategyResolver {
                         target = context.declarationProject();
                     } else {
                         strategy = PlanningStrategy.CVE_OVERRIDE;
-                        target = candidate.project();
+                        target = overrideTarget(candidate, context);
                     }
                 }
                 case DEPENDENCY_MANAGEMENT -> {
@@ -91,12 +91,12 @@ public final class PlanningStrategyResolver {
                         target = context.declarationProject();
                     } else {
                         strategy = PlanningStrategy.CVE_OVERRIDE;
-                        target = candidate.project();
+                        target = overrideTarget(candidate, context);
                     }
                 }
                 case TRANSITIVE -> {
                     strategy = PlanningStrategy.CVE_OVERRIDE;
-                    target = candidate.project();
+                    target = overrideTarget(candidate, context);
                 }
                 default -> { return warning("VERSION_SOURCE_UNRESOLVED", source, "reason=UNSUPPORTED_SOURCE_SECTION"); }
             }
@@ -212,7 +212,8 @@ public final class PlanningStrategyResolver {
     }
 
     private static PlanningProject overrideTarget(PlanningCandidate candidate, PlanningStrategyContext context) {
-        if (context.parentPropertyOverrideStrategy() == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT
+        if ((context.parentPropertyOverrideStrategy() == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT
+                || context.parentPropertyOverrideStrategy() == ParentPropertyOverrideStrategy.DEEPEST_PARENT)
                 && context.deepestCommonParentProject() != null) return context.deepestCommonParentProject();
         return candidate.project();
     }

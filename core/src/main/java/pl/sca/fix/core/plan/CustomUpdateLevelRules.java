@@ -13,9 +13,15 @@ import pl.sca.fix.core.report.UpdateLevel;
  */
 public final class CustomUpdateLevelRules {
     private final List<Rule> rules;
+    private final CustomUpdateLevelRules fallback;
 
     private CustomUpdateLevelRules(List<Rule> rules) {
+        this(rules, null);
+    }
+
+    private CustomUpdateLevelRules(List<Rule> rules, CustomUpdateLevelRules fallback) {
         this.rules = List.copyOf(rules);
+        this.fallback = fallback;
     }
 
     public static CustomUpdateLevelRules empty() {
@@ -43,13 +49,18 @@ public final class CustomUpdateLevelRules {
         return selected == null ? null : selected.descriptor();
     }
 
+    public CustomUpdateLevelRules withFallback(CustomUpdateLevelRules fallback) {
+        if (fallback == null || fallback == this) return this;
+        return new CustomUpdateLevelRules(rules, fallback);
+    }
+
     private Rule select(String groupId, String artifactId) {
         Rule selected = null;
         for (Rule rule : rules) {
             if (!rule.matches(groupId, artifactId)) continue;
             if (selected == null || rule.literalLength() > selected.literalLength()) selected = rule;
         }
-        return selected;
+        return selected == null && fallback != null ? fallback.select(groupId, artifactId) : selected;
     }
 
     public List<String> descriptors() {

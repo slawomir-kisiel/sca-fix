@@ -43,7 +43,7 @@ class PlanningCandidateBuilderTest {
                 """);
         PlanningProject project = project(pom, List.of(
                 dep("org.example", "lib-a", "1.0", "platform.version", 4),
-                dep("org.example", "lib-b", "1.0", "platform.version", 5)));
+                dep("org.example", "lib-b", "1.2", "platform.version", 5)));
         VulnerableLibrary vulnerable = library("org.example", "lib-a", "1.0");
 
         CandidateBuildResult result = builder.build(report(vulnerable), correlation(vulnerable,
@@ -56,7 +56,7 @@ class PlanningCandidateBuilderTest {
         PlanningCandidate candidate = result.candidates().get(0);
         assertEquals("platform.version", candidate.source().propertyName());
         assertEquals("1.2", candidate.targetVersion());
-        assertEquals(List.of("org.example:lib-a:1.0", "org.example:lib-b:1.0"), candidate.affectedLibraries());
+        assertEquals(List.of("org.example:lib-a:1.0", "org.example:lib-b:1.2"), candidate.affectedLibraries());
         assertTrue(result.warnings().isEmpty());
     }
 

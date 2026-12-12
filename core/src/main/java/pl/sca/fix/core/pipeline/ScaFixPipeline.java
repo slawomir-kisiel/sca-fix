@@ -79,10 +79,10 @@ public final class ScaFixPipeline {
                         effectiveRequest.workspaceRoot(), effectiveRequest.pomsRoot(), effectiveRequest.projects(),
                         effectiveRequest.updateLevel(), PipelineMode.CONTINUE, effectiveRequest.overrideReview(),
                         effectiveRequest.reportAvailable(), effectiveRequest.apply(), effectiveRequest.commit(),
-                        effectiveRequest.push(), effectiveRequest.ignoreLocalChanges(), request.proxyHost(),
+                        effectiveRequest.pushMode() != null, effectiveRequest.ignoreLocalChanges(), request.proxyHost(),
                         request.proxyPort(), request.proxyUsername(), request.proxyPassword(), request.disabledStrategies(),
                         effectiveRequest.skipLibraries(), effectiveRequest.cveOverrideUpdateLevel(),
-                        effectiveRequest.parentPropertyOverrideStrategy(), effectiveRequest.upgradeAll(),
+                        effectiveRequest.parentPropertyOverrideStrategy(), effectiveRequest.updateAll(),
                         effectiveRequest.customUpdateLevels(), effectiveRequest.cveOverrideCustomUpdateLevels(),
                         effectiveRequest.updateLevelPatterns(), effectiveRequest.cveOverrideUpdateLevelPatterns(),
                         effectiveRequest.managedExternalProjects(), effectiveRequest.reportSource(),
@@ -91,7 +91,9 @@ public final class ScaFixPipeline {
                         effectiveRequest.threads(), effectiveRequest.resultMode(), effectiveRequest.nvdApiKey(),
                         effectiveRequest.nvdApiServerId(), effectiveRequest.ossIndexServerId(),
                         effectiveRequest.dependencyCheckVersion(), effectiveRequest.reportFormat(), effectiveRequest.pushBranch(),
-                        effectiveRequest.platform());
+                        effectiveRequest.platform(), effectiveRequest.rejectPatterns(),
+                        effectiveRequest.cveOverrideRejectPatterns(), effectiveRequest.branch(), effectiveRequest.pushMode(),
+                        effectiveRequest.commitMessagePattern());
             }
         } else {
             store.saveConfiguration(state.workspaceId(), PipelineConfiguration.from(request));
@@ -218,7 +220,7 @@ public final class ScaFixPipeline {
         if (request.reportAvailable()) result.addAll(List.of(WorkspaceState.Stage.REPORT,
                 WorkspaceState.Stage.CORRELATION));
         if (request.overrideReview()) result.add(WorkspaceState.Stage.OVERRIDE_REVIEW);
-        if (request.reportAvailable() || request.upgradeAll()) result.add(WorkspaceState.Stage.PLANNING);
+        if (request.reportAvailable() || request.updateAll()) result.add(WorkspaceState.Stage.PLANNING);
         if (request.apply()) result.add(WorkspaceState.Stage.APPLY);
         if (request.commit() || request.push()) result.add(WorkspaceState.Stage.PUBLISH);
         result.add(WorkspaceState.Stage.SUMMARY);

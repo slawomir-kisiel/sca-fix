@@ -25,4 +25,24 @@ public interface GitPort {
     String commit(Path repository, String message);
 
     void push(Path repository, String branchName);
+
+    /** Pushes a branch using the requested safety mode. */
+    default void push(Path repository, String branchName, GitPushMode mode) {
+        if (mode != GitPushMode.NO_FORCE) {
+            throw new PortException(PortException.Kind.INVALID_INPUT,
+                    "This Git adapter does not support forced push mode");
+        }
+        push(repository, branchName);
+    }
+
+    /** Returns whether a local branch exists. */
+    default boolean localBranchExists(Path repository, String branchName) {
+        return false;
+    }
+
+    /** Restores tracked files to a commit. */
+    default void resetHard(Path repository, String commitSha) {
+        throw new PortException(PortException.Kind.INVALID_INPUT,
+                "This Git adapter does not support reset");
+    }
 }

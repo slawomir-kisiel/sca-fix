@@ -32,7 +32,7 @@ Legenda: **A** – analizowany projekt; **C** – obcy projekt będący zależno
 | `C2`: C używa property nieużywanego w A | — | `CVE_OVERRIDE` w A | Nie nadpisywać property z obcego projektu |
 | `C3`: pozostałe źródła wersji w C | — | `CVE_OVERRIDE` w A | |
 
-W `PARENT_PROPERTY_OVERRIDE` parametr `--parent-property-override-strategy` określa miejsce override’u: `PROJECT` (domyślnie) albo `DEEPEST_COMMON_PARENT`. W tym drugim wariancie rozstrzyga graf dziedziczenia i importowania BOM-ów; rozłączne gałęzie mogą otrzymać oddzielne override’y.
+W `PARENT_PROPERTY_OVERRIDE` parametr `--parent-property-override-strategy` określa miejsce override’u: `DEEPEST_PARENT` (domyślnie), `DEEPEST_COMMON_PARENT` albo `PROJECT`. `DEEPEST_PARENT` wybiera ostatni lokalny projekt przed zewnętrzną granicą źródła wersji, a `DEEPEST_COMMON_PARENT` rozstrzyga graf dziedziczenia i importowania BOM-ów dla wspólnego lokalnego rodzica. Rozłączne gałęzie mogą otrzymać oddzielne override’y.
 
 ## Katalog fixture’ów
 

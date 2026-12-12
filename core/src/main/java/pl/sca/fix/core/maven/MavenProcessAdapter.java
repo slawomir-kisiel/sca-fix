@@ -76,6 +76,8 @@ public final class MavenProcessAdapter implements MavenPort {
         List<String> command = baseCommand(request.pomFile(), false);
         command.add(pluginGoal("org.owasp", "dependency-check-maven", request.pluginVersion(), "aggregate"));
         command.add("-Dformat=json");
+        command.add("-DmsbuildAnalyzerEnabled=false");
+        command.add("-DassemblyAnalyzerEnabled=false");
         command.add("-Dodc.outputDirectory=" + absolute(request.outputDirectory()));
         command.add("-DnvdApiServerId=" + request.nvdApiServerId());
         command.add("-DossIndexServerId=" + request.ossIndexServerId());

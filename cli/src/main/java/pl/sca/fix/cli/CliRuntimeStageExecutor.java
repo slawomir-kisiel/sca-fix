@@ -3,9 +3,9 @@ package pl.sca.fix.cli;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -75,13 +75,17 @@ import pl.sca.fix.core.plan.PlanApplyRequest;
 import pl.sca.fix.core.plan.PlanApplyResult;
 import pl.sca.fix.core.plan.PlanDocument;
 import pl.sca.fix.core.plan.PlanDocumentJsonCodec;
+import pl.sca.fix.core.plan.PomEditRequest;
+import pl.sca.fix.core.plan.PomEditor;
 import pl.sca.fix.core.plan.PlanningProject;
 import pl.sca.fix.core.plan.PomSourceModelReader;
-import pl.sca.fix.core.plan.UpgradeAllPlanner;
+import pl.sca.fix.core.plan.UpdateAllPlanner;
 import pl.sca.fix.core.pipeline.PipelineStageExecutor;
 import pl.sca.fix.core.pipeline.PipelineStageResult;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.port.GitPort;
+import pl.sca.fix.core.port.GitPushMode;
+import pl.sca.fix.core.port.GitStatus;
 import pl.sca.fix.core.port.MavenDependencyTreeRequest;
 import pl.sca.fix.core.port.MavenOwaspReportRequest;
 import pl.sca.fix.core.port.PortException;
@@ -132,6 +136,10 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private CorrelationResult correlation;
     private PlanDocument plan;
     private PlanningOverrideReviewResult reviewedOverrides;
+    private String baseBranch;
+    private String baseCommitSha;
+    private boolean branchPrepared;
+    private boolean baseWasClean;
 
     CliRuntimeStageExecutor(CliConfiguration configuration) {
         this(configuration, new SystemProcessRunner(configuration.verbose()));
@@ -154,17 +162,22 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     @Override
     public PipelineStageResult execute(WorkspaceState.Stage stage, WorkspaceState state) {
         LOG.info("Executing runtime pipeline stage workspaceId={} stage={}", state.workspaceId(), stage);
-        return switch (stage) {
-            case DISCOVERY -> discover(state);
-            case MAVEN_ANALYSIS -> analyseMaven(state);
-            case REPORT -> importReport(state);
-            case CORRELATION -> correlate(state);
-            case OVERRIDE_REVIEW -> overrideReview(state);
-            case PLANNING -> plan(state);
-            case APPLY -> apply(state);
-            case PUBLISH -> publish(state);
-            case SUMMARY -> summary(state);
-        };
+        try {
+            return switch (stage) {
+                case DISCOVERY -> discover(state);
+                case MAVEN_ANALYSIS -> analyseMaven(state);
+                case REPORT -> importReport(state);
+                case CORRELATION -> correlate(state);
+                case OVERRIDE_REVIEW -> overrideReview(state);
+                case PLANNING -> plan(state);
+                case APPLY -> apply(state);
+                case PUBLISH -> publish(state);
+                case SUMMARY -> summary(state);
+            };
+        } catch (RuntimeException exception) {
+            rollbackBranchAfterFailure();
+            throw exception;
+        }
     }
 
     private PipelineStageResult discover(WorkspaceState state) {
@@ -329,7 +342,9 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         PlanningVersionCatalog versionCatalog = loadPlanningVersions(state, service, true);
         reviewedOverrides = service.reviewOverrides(planningProjects, projectTrees, versionCatalog.versions(),
                 repository(), commitSha(), configuration.cveOverrideUpdateLevel(),
-                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()));
+                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()),
+                pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.rejectPatterns())
+                        .plus(pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.cveOverrideRejectPatterns())));
         // Disabled strategies affect execution only. The generated plan must remain complete
         // so it can be reviewed and applied again with a different decision.
         plan = service.reviewOnly(reviewedOverrides, repository(), commitSha(), configuration.updateLevel()).plan();
@@ -343,15 +358,26 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     }
 
     private PipelineStageResult plan(WorkspaceState state) {
-        if (isUpgradeAll()) return planUpgradeAll(state);
         if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return planDotnet(state);
-        ensureReport(state);
-        ensureTrees(state);
-        ensureCorrelation(state);
         ensurePlanningProjects(state);
         PlanningService service = planningService(state);
         PlanningVersionCatalog versionCatalog = loadPlanningVersions(state, service,
                 configuration.overrideReview());
+        PlanDocument updateAllPlan = isUpdateAll()
+                ? buildUpdateAllPlan(state, versionCatalog.versions()) : null;
+        if (updateAllPlan != null) updateAllPlan = applyUpdateAllSandbox(state, updateAllPlan);
+        if (configuration.reportSource() == null) {
+            if (updateAllPlan == null) return failure("REPORT_REQUIRED", "Scan requires a report unless --update-all is enabled");
+            plan = updateAllPlan;
+            Path output = path(state, "plan.json");
+            files.writeAtomically(output, planCodec.write(plan));
+            return new PipelineStageResult(List.of(output.toString()),
+                    plan.warnings().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(),
+                    plan.errors().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList());
+        }
+        ensureReport(state);
+        ensureTrees(state);
+        ensureCorrelation(state);
         PlanningOverrideReviewResult review = configuration.overrideReview()
                 ? loadOverrideReview(state, service, versionCatalog.versions()) : null;
         AutomaticPlanningResult result = service.plan(report, correlation, planningProjects, projectTrees,
@@ -362,8 +388,10 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
                 CustomUpdateLevelRules.parse(configuration.cveOverrideCustomUpdateLevels()),
                 UpdateLevelPatternRules.parse(configuration.updateLevelPatterns()),
                 UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()),
-                ManagedExternalProjectRules.parse(configuration.managedExternalProjects()));
-        plan = result.plan();
+                ManagedExternalProjectRules.parse(configuration.managedExternalProjects()),
+                pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.rejectPatterns()),
+                pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.cveOverrideRejectPatterns()));
+        plan = updateAllPlan == null ? result.plan() : mergePlans(updateAllPlan, result.plan());
         Path output = path(state, "plan.json");
         files.writeAtomically(output, planCodec.write(plan));
         return new PipelineStageResult(List.of(output.toString()),
@@ -428,22 +456,109 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
                 warnings.stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(), List.of());
     }
 
-    private boolean isUpgradeAll() {
-        return configuration.command() == CliCommand.UPGRADE || configuration.upgradeAll();
+    private boolean isUpdateAll() {
+        return configuration.updateAll();
     }
 
-    private PipelineStageResult planUpgradeAll(WorkspaceState state) {
-        ensurePlanningProjects(state);
-        PlanningVersionCatalog catalog = loadPlanningVersions(state, planningService(state), false);
-        plan = new UpgradeAllPlanner(files).plan(planningProjects, catalog.versions(), repository(), commitSha(),
-                configuration.updateLevel());
-        Path output = path(state, "plan.json");
-        files.writeAtomically(output, planCodec.write(plan));
-        LOG.info("UPGRADE_ALL planning completed workspaceId={} sourceProjects={} planned={}", state.workspaceId(),
-                planningProjects.size(), plan.items().size());
-        return new PipelineStageResult(List.of(output.toString()),
-                plan.warnings().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList(),
-                plan.errors().stream().map(item -> issue(item.reason(), item.message(), "PLANNING")).toList());
+    private PlanDocument buildUpdateAllPlan(WorkspaceState state,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions) {
+        PlanDocument updatePlan = new UpdateAllPlanner(files).plan(planningProjects, versions, repository(), commitSha(),
+                configuration.updateLevel(), configuration.skipLibraries(),
+                CustomUpdateLevelRules.parse(configuration.customUpdateLevels()),
+                UpdateLevelPatternRules.parse(configuration.updateLevelPatterns()),
+                pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.rejectPatterns()));
+        LOG.info("UPDATE_ALL planning completed workspaceId={} sourceProjects={} planned={}", state.workspaceId(),
+                planningProjects.size(), updatePlan.items().size());
+        return updatePlan;
+    }
+
+    /**
+     * Applies UPDATE_ALL items only to temporary POM copies. This validates the
+     * complete ordered change set before the normal findings plan is built and
+     * guarantees that a scan without --apply never modifies the checkout.
+     */
+    private PlanDocument applyUpdateAllSandbox(WorkspaceState state, PlanDocument updatePlan) {
+        if (updatePlan.items().isEmpty()) return updatePlan;
+        Path sandbox = null;
+        List<pl.sca.fix.core.plan.PlanIssue> errors = new ArrayList<>();
+        try {
+            sandbox = Files.createTempDirectory(workspace(state), "update-all-");
+            PomEditor editor = new PomEditor(new NioFileSystemAdapter());
+            Set<Path> copied = new java.util.HashSet<>();
+            for (var item : updatePlan.items()) {
+                Path relative = Path.of(item.project().pomPath()).normalize();
+                Path sourcePom = repository().resolve(relative).normalize();
+                Path sandboxPom = sandbox.resolve(relative).normalize();
+                if (!sandboxPom.startsWith(sandbox) || !sourcePom.startsWith(repository())) {
+                    errors.add(new pl.sca.fix.core.plan.PlanIssue("UPDATE_ALL_SANDBOX_FAILED",
+                            "itemId=" + item.itemId() + " POM path escapes repository"));
+                    continue;
+                }
+                if (copied.add(relative)) {
+                    Files.createDirectories(sandboxPom.getParent());
+                    Files.copy(sourcePom, sandboxPom);
+                }
+                PomEditRequest request = new PomEditRequest(sandboxPom, item.strategy(),
+                        item.artifact().groupId(), item.artifact().artifactId(), item.currentVersion(),
+                        item.targetVersion(), item.details().get("propertyName"), item.details().get("scope"),
+                        item.details().get("type"), item.details().get("classifier"),
+                        item.details().getOrDefault("operation", "ADD_OR_UPDATE"), item.details(), null);
+                var change = editor.prepare(request);
+                if (change.changed()) Files.writeString(sandboxPom, change.changedContent(), StandardCharsets.UTF_8);
+            }
+            LOG.info("UPDATE_ALL sandbox validation completed workspaceId={} path={} items={}",
+                    state.workspaceId(), sandbox, updatePlan.items().size());
+        } catch (RuntimeException | java.io.IOException exception) {
+            String message = exception.getMessage() == null ? exception.getClass().getSimpleName() : exception.getMessage();
+            errors.add(new pl.sca.fix.core.plan.PlanIssue("UPDATE_ALL_SANDBOX_FAILED", message));
+            LOG.warn("UPDATE_ALL sandbox validation failed workspaceId={} message={}", state.workspaceId(),
+                    message);
+        } finally {
+            if (sandbox != null) deleteRecursively(sandbox);
+        }
+        if (errors.isEmpty()) return updatePlan;
+        List<pl.sca.fix.core.plan.PlanIssue> warnings = new ArrayList<>(updatePlan.warnings());
+        warnings.addAll(errors);
+        return new PlanDocument(updatePlan.schemaVersion(), updatePlan.planId(), updatePlan.createdAt(),
+                updatePlan.repository(), updatePlan.updateLevel(), updatePlan.items(), warnings, updatePlan.errors(),
+                updatePlan.status());
+    }
+
+    private static void deleteRecursively(Path directory) {
+        try (var paths = Files.walk(directory)) {
+            paths.sorted(java.util.Comparator.reverseOrder()).forEach(path -> {
+                try { Files.deleteIfExists(path); } catch (java.io.IOException ignored) { }
+            });
+        } catch (java.io.IOException ignored) { }
+    }
+
+    private static PlanDocument mergePlans(PlanDocument first, PlanDocument second) {
+        Map<String, pl.sca.fix.core.plan.PlanItem> items = new LinkedHashMap<>();
+        Map<String, String> itemIds = new LinkedHashMap<>();
+        first.items().forEach(item -> {
+            String key = planChangeKey(item);
+            items.put(key, item);
+            itemIds.put(key, item.itemId());
+        });
+        second.items().forEach(item -> {
+            String key = planChangeKey(item);
+            pl.sca.fix.core.plan.PlanItem previous = items.put(key, item);
+            if (previous != null) {
+                LOG.info("UPDATE_ALL item superseded by CVE plan item key={} updateAllItemId={} cveItemId={}",
+                        key, itemIds.get(key), item.itemId());
+            }
+            itemIds.put(key, item.itemId());
+        });
+        List<pl.sca.fix.core.plan.PlanIssue> warnings = new ArrayList<>(first.warnings());
+        second.warnings().forEach(issue -> { if (!warnings.contains(issue)) warnings.add(issue); });
+        List<pl.sca.fix.core.plan.PlanIssue> errors = new ArrayList<>(first.errors());
+        second.errors().forEach(issue -> { if (!errors.contains(issue)) errors.add(issue); });
+        return new PlanDocument(first.schemaVersion(), first.planId(), first.createdAt(), first.repository(),
+                first.updateLevel(), List.copyOf(items.values()), warnings, errors, "PLANNED");
+    }
+
+    private static String planChangeKey(pl.sca.fix.core.plan.PlanItem item) {
+        return item.project().pomPath() + "|" + item.artifact().groupId() + ":" + item.artifact().artifactId();
     }
 
     private static boolean isExternalParent(EffectivePom pom, EffectivePom.Dependency parent) {
@@ -471,7 +586,9 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         }
         reviewedOverrides = service.reviewOverrides(planningProjects, projectTrees, versions,
                 repository(), commitSha(), configuration.cveOverrideUpdateLevel(),
-                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()));
+                UpdateLevelPatternRules.parse(configuration.cveOverrideUpdateLevelPatterns()),
+                pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.rejectPatterns())
+                        .plus(pl.sca.fix.core.plan.RejectPatternRules.parse(configuration.cveOverrideRejectPatterns())));
         writeJson(file, reviewedOverrides);
         return reviewedOverrides;
     }
@@ -480,18 +597,23 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
             PlanningService service, boolean includeOverrideReview) {
         Set<String> keys = new java.util.TreeSet<>();
         PlanningVersionContextIndex contextIndex = PlanningVersionContextIndex.build(planningProjects);
+        Set<String> localProjectKeys = planningProjects.stream()
+                .map(project -> project.effectivePom().groupId() + ":" + project.effectivePom().artifactId())
+                .collect(java.util.stream.Collectors.toSet());
         for (PlanningProject project : planningProjects) {
             EffectivePom pom = project.effectivePom();
             EffectivePom.Dependency parent = pom.parent();
             if (parent != null && isExternalParent(pom, parent)) keys.add(parent.groupId() + ":" + parent.artifactId());
             pom.dependencyManagement().stream().filter(item -> item.version() != null
-                    && "pom".equalsIgnoreCase(item.type()) && "import".equalsIgnoreCase(item.scope()))
+                    && "pom".equalsIgnoreCase(item.type()) && "import".equalsIgnoreCase(item.scope())
+                    && !localProjectKeys.contains(item.key()))
                     .forEach(item -> keys.add(item.key()));
-            if (isUpgradeAll()) {
+            if (isUpdateAll()) {
                 sourcePoms.read(project.pomPath()).dependencies().stream()
                         .filter(dependency -> dependency.version() != null && !dependency.version().isBlank())
                         .map(PomSourceModelReader.DependencyDefinition::key)
                         .filter(key -> key.contains(":") && !key.startsWith("null:"))
+                        .filter(key -> !localProjectKeys.contains(key))
                         .forEach(keys::add);
             }
         }
@@ -539,14 +661,18 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
     private PipelineStageResult apply(WorkspaceState state) {
         Path planPath = configuration.plan() == null ? path(state, "plan.json") : Path.of(configuration.plan());
         if (!Files.isRegularFile(planPath)) return failure("PLAN_NOT_FOUND", "Plan file not found: " + planPath);
+        try {
+            prepareTargetBranch();
+        } catch (RuntimeException exception) {
+            return failure("BRANCH_PREPARATION_FAILED", safeMessage(exception));
+        }
         plan = planCodec.read(read(planPath));
         if (configuration.platform() == pl.sca.fix.core.pipeline.BuildPlatform.DOTNET) return applyDotnet(state);
         PlanApplyResult result = new pl.sca.fix.core.plan.PlanApplyService(files, git)
                 .apply(new PlanApplyRequest(plan, repository(), configuration.ignoreLocalChanges(), false, false,
                         configuration.disabledStrategies(), configuration.skipLibraries()));
         plan = result.plan();
-        Path output = path(state, "plan.json");
-        files.writeAtomically(output, planCodec.write(plan));
+        Path output = writeAppliedPlan(state);
         files.writeAtomically(path(state, "diff.patch"), result.summary().diff().getBytes(StandardCharsets.UTF_8));
         writeJson(path(state, "apply-summary.json"), result.summary());
         List<WorkspaceState.Issue> errors = result.summary().errors().stream()
@@ -563,6 +689,7 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
                 errors.add(issue("POST_APPLY_ANALYSIS_FAILED", safeMessage(exception), "APPLY"));
             }
         }
+        if (!errors.isEmpty()) rollbackBranchAfterFailure();
         return new PipelineStageResult(artifacts, List.of(), errors);
     }
 
@@ -596,16 +723,33 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         String status = errors.isEmpty() ? "APPLIED" : "FAILED";
         plan = new PlanDocument(plan.schemaVersion(), plan.planId(), plan.createdAt(), plan.repository(), plan.updateLevel(),
                 updated, plan.warnings(), errors, status);
-        Path output = path(state, "plan.json");
-        files.writeAtomically(output, planCodec.write(plan));
+        Path output = writeAppliedPlan(state);
         var summary = new pl.sca.fix.core.plan.PlanApplySummary(plan.planId(), status, plan.items().size(),
                 (int) results.stream().filter(item -> "APPLIED".equals(item.status())).count(),
                 (int) results.stream().filter(item -> "FAILED".equals(item.status())).count(),
                 (int) results.stream().filter(item -> "SKIPPED".equals(item.status())).count(),
                 configuration.ignoreLocalChanges(), false, "", results, errors);
         writeJson(path(state, "apply-summary.json"), summary);
+        if (!errors.isEmpty()) rollbackBranchAfterFailure();
         return new PipelineStageResult(List.of(output.toString(), path(state, "apply-summary.json").toString()),
                 List.of(), errors.stream().map(item -> issue(item.reason(), item.message(), "APPLY")).toList());
+    }
+
+    /**
+     * Persists the result in the workspace and, for standalone {@code apply --plan},
+     * also updates the plan file selected by the user. The latter is the source
+     * rendered by the CLI and used to calculate the final result code.
+     */
+    private Path writeAppliedPlan(WorkspaceState state) {
+        byte[] content = planCodec.write(plan);
+        Path workspaceOutput = path(state, "plan.json");
+        files.writeAtomically(workspaceOutput, content);
+        if (configuration.plan() != null) {
+            Path selectedPlan = Path.of(configuration.plan()).toAbsolutePath().normalize();
+            if (!selectedPlan.equals(workspaceOutput.toAbsolutePath().normalize()))
+                files.writeAtomically(selectedPlan, content);
+        }
+        return workspaceOutput;
     }
 
     private static String requiredDetail(pl.sca.fix.core.plan.PlanItem item, String key) {
@@ -668,15 +812,97 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
             if (Files.isRegularFile(planPath)) plan = planCodec.read(read(planPath));
         }
         if (plan == null) return failure("PLAN_NOT_FOUND", "No plan available for publish");
-        List<Path> poms = plan.items().stream().map(item -> repository().resolve(item.project().pomPath()).normalize())
+        List<PlanTableRenderer.PlanRow> appliedRows = appliedRows(plan);
+        if (appliedRows.isEmpty()) {
+            finishBranch();
+            return failure("NO_CHANGES_TO_PUBLISH", "The plan contains no applied items");
+        }
+        List<Path> poms = plan.items().stream().filter(item -> "APPLIED".equalsIgnoreCase(item.status()))
+                .map(item -> repository().resolve(item.project().pomPath()).normalize())
                 .distinct().toList();
-        git.add(repository(), poms);
-        String commit = git.commit(repository(), "Apply SCA fix plan " + plan.planId());
-        if (configuration.pushBranch() != null && !configuration.pushBranch().isBlank()) {
-            git.push(repository(), configuration.pushBranch());
+        GitStatus before = git.status(repository());
+        if (!poms.isEmpty()) git.add(repository(), poms);
+        GitStatus after = git.status(repository());
+        if (after.clean()) {
+            finishBranch();
+            return failure("NO_CHANGES_TO_PUBLISH", "The plan did not change any tracked files");
+        }
+        String commitMessage = commitMessage(state, plan, appliedRows);
+        String commit = configuration.commit()
+                ? git.commit(repository(), commitMessage)
+                : after.commitSha();
+        if (configuration.pushMode() != null) {
+            String branch = configuration.branch() == null || configuration.branch().isBlank()
+                    ? git.status(repository()).branch() : configuration.branch();
+            git.push(repository(), branch, GitPushMode.parse(configuration.pushMode()));
         }
         files.writeAtomically(path(state, "published-commit.txt"), commit.getBytes(StandardCharsets.UTF_8));
+        finishBranch();
         return PipelineStageResult.completed(path(state, "published-commit.txt").toString());
+    }
+
+    private List<PlanTableRenderer.PlanRow> appliedRows(PlanDocument plan) {
+        return plan.items().stream()
+                .filter(item -> "APPLIED".equalsIgnoreCase(item.status()))
+                .map(item -> new PlanTableRenderer.PlanRow(
+                        item.artifact().groupId() + ":" + item.artifact().artifactId(),
+                        item.currentVersion(), item.targetVersion(), item.project().artifactId(), item.strategy(),
+                        item.status()))
+                .toList();
+    }
+
+    private String commitMessage(WorkspaceState state, PlanDocument plan,
+                                 List<PlanTableRenderer.PlanRow> rows) {
+        GitStatus status = git.status(repository());
+        String currentBranch = baseBranch == null || baseBranch.isBlank() ? status.branch() : baseBranch;
+        String targetBranch = configuration.branch() == null || configuration.branch().isBlank()
+                ? status.branch() : configuration.branch();
+        String currentCommit = baseCommitSha;
+        if ((currentCommit == null || currentCommit.isBlank()) && !state.repositories().isEmpty())
+            currentCommit = state.repositories().get(0).baseCommitSha();
+        return CommitMessageRenderer.render(configuration.commitMessagePattern(), plan.planId(), rows,
+                currentBranch, targetBranch, currentCommit, Clock.systemDefaultZone());
+    }
+
+    private void prepareTargetBranch() {
+        if (configuration.branch() == null || configuration.branch().isBlank() || branchPrepared) return;
+        GitStatus status = git.status(repository());
+        baseBranch = status.branch();
+        baseCommitSha = status.commitSha();
+        baseWasClean = status.clean();
+        if (baseBranch == null || baseBranch.isBlank())
+            throw new IllegalStateException("Cannot manage target branch in detached HEAD state");
+        if (configuration.branch().equals(baseBranch)) {
+            branchPrepared = true;
+            return;
+        }
+        if (git.localBranchExists(repository(), configuration.branch()))
+            git.deleteBranch(repository(), configuration.branch());
+        git.createBranch(repository(), configuration.branch());
+        branchPrepared = true;
+        LOG.info("Prepared target branch target={} base={}", configuration.branch(), baseBranch);
+    }
+
+    private void finishBranch() {
+        if (!branchPrepared || baseBranch == null || baseBranch.isBlank()) return;
+        if (!baseBranch.equals(git.status(repository()).branch())) git.checkoutBranch(repository(), baseBranch);
+        LOG.info("Restored base branch base={} target={}", baseBranch, configuration.branch());
+    }
+
+    private void rollbackBranchAfterFailure() {
+        if (!branchPrepared) return;
+        try {
+            GitStatus status = git.status(repository());
+            // Only reset a checkout that was clean before branch preparation. This avoids
+            // destroying user changes when --ignore-local-changes was explicitly used.
+            if (baseCommitSha != null && baseWasClean) git.resetHard(repository(), baseCommitSha);
+            if (baseBranch != null && !baseBranch.equals(status.branch())) git.checkoutBranch(repository(), baseBranch);
+        } catch (RuntimeException rollbackError) {
+            LOG.error("Unable to rollback branch operation base={} target={} message={}",
+                    baseBranch, configuration.branch(), rollbackError.getMessage());
+        } finally {
+            branchPrepared = false;
+        }
     }
 
     private PipelineStageResult summary(WorkspaceState state) {

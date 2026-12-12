@@ -15,10 +15,8 @@ import java.util.TreeSet;
 import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import pl.sca.fix.core.maven.MavenVersionComparator;
 import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.maven.VersionRecommendation;
-import pl.sca.fix.core.maven.VersionRecommendationService;
 import pl.sca.fix.core.report.CanonicalScanReport;
 import pl.sca.fix.core.report.CorrelationEntry;
 import pl.sca.fix.core.report.CorrelationResult;
@@ -33,7 +31,6 @@ public final class PlanningCandidateBuilder {
     private static final Logger LOG = LoggerFactory.getLogger(PlanningCandidateBuilder.class);
     private final VersionSourceResolver sources;
     private final PlanningVersionRequirements versionRequirements;
-    private final VersionRecommendationService recommendations = new VersionRecommendationService();
 
     public PlanningCandidateBuilder(FileSystemPort files) {
         this(files, new PlanningVersionRequirements(files));
@@ -68,7 +65,7 @@ public final class PlanningCandidateBuilder {
         return build(report, correlation, projects, versionCatalog, repository, updateLevel,
                 cveOverrideUpdateLevel, ambiguousStrategy, CustomUpdateLevelRules.empty(),
                 CustomUpdateLevelRules.empty(), UpdateLevelPatternRules.empty(),
-                UpdateLevelPatternRules.empty());
+                UpdateLevelPatternRules.empty(), RejectPatternRules.empty(), RejectPatternRules.empty());
     }
 
     public CandidateBuildResult build(CanonicalScanReport report, CorrelationResult correlation,
@@ -78,7 +75,8 @@ public final class PlanningCandidateBuilder {
                                       CustomUpdateLevelRules cveOverrideCustomRules) {
         return build(report, correlation, projects, versionCatalog, repository, updateLevel,
                 cveOverrideUpdateLevel, ambiguousStrategy, customRules, cveOverrideCustomRules,
-                UpdateLevelPatternRules.empty(), UpdateLevelPatternRules.empty());
+                UpdateLevelPatternRules.empty(), UpdateLevelPatternRules.empty(),
+                RejectPatternRules.empty(), RejectPatternRules.empty());
     }
 
     public CandidateBuildResult build(CanonicalScanReport report, CorrelationResult correlation,
@@ -88,6 +86,20 @@ public final class PlanningCandidateBuilder {
                                       CustomUpdateLevelRules cveOverrideCustomRules,
                                       UpdateLevelPatternRules patternRules,
                                       UpdateLevelPatternRules cveOverridePatternRules) {
+        return build(report, correlation, projects, versionCatalog, repository, updateLevel, cveOverrideUpdateLevel,
+                ambiguousStrategy, customRules, cveOverrideCustomRules, patternRules, cveOverridePatternRules,
+                RejectPatternRules.empty(), RejectPatternRules.empty());
+    }
+
+    public CandidateBuildResult build(CanonicalScanReport report, CorrelationResult correlation,
+                                      List<PlanningProject> projects, PlanningVersionCatalog versionCatalog,
+                                      Path repository, UpdateLevel updateLevel, UpdateLevel cveOverrideUpdateLevel,
+                                      AmbiguousStrategy ambiguousStrategy, CustomUpdateLevelRules customRules,
+                                      CustomUpdateLevelRules cveOverrideCustomRules,
+                                      UpdateLevelPatternRules patternRules,
+                                      UpdateLevelPatternRules cveOverridePatternRules,
+                                      RejectPatternRules rejectRules,
+                                      RejectPatternRules cveOverrideRejectRules) {
         long started = System.nanoTime();
         Map<String, List<VersionCacheDocument.VersionEntry>> versions = versionCatalog.versions();
         List<PlanningProject> projectList = projects == null ? List.of() : projects;
@@ -101,8 +113,14 @@ public final class PlanningCandidateBuilder {
         UpdateLevel level = updateLevel == null ? UpdateLevel.MINOR : updateLevel;
         UpdateLevel cveLevel = cveOverrideUpdateLevel == null ? UpdateLevel.PATCH : cveOverrideUpdateLevel;
         CustomUpdateLevelRules rules = customRules == null ? CustomUpdateLevelRules.empty() : customRules;
-        CustomUpdateLevelRules cveRules = cveOverrideCustomRules == null ? CustomUpdateLevelRules.empty() : cveOverrideCustomRules;
-        AmbiguousStrategy strategy = ambiguousStrategy == null ? AmbiguousStrategy.COMMON_SOURCE : ambiguousStrategy;
+        CustomUpdateLevelRules cveRules = (cveOverrideCustomRules == null
+                ? CustomUpdateLevelRules.empty() : cveOverrideCustomRules).withFallback(rules);
+        VersionUpdatePolicy updatePolicy = new DefaultVersionUpdatePolicy(level, rules, patternRules, rejectRules);
+        VersionUpdatePolicy cveOverridePolicy = new DefaultVersionUpdatePolicy(cveLevel, cveRules,
+                cveOverridePatternRules, patternRules,
+                (rejectRules == null ? RejectPatternRules.empty() : rejectRules)
+                        .plus(cveOverrideRejectRules));
+        AmbiguousStrategy strategy = ambiguousStrategy == null ? AmbiguousStrategy.ALL : ambiguousStrategy;
 
         for (VulnerableLibrary library : report == null ? List.<VulnerableLibrary>of() : report.vulnerableLibraries()) {
             String findingKey = findingKey(library);
@@ -155,10 +173,10 @@ public final class PlanningCandidateBuilder {
         List<PlanningCandidate> resolved = new ArrayList<>();
         for (PlanningCandidate candidate : raw) {
             if (candidate.source().propertyName() == null) {
-                UpdateLevel effectiveLevel = rules.resolve(candidate.library().groupId(),
-                        candidate.library().artifactId(), level);
-                UpdateLevel effectiveCveLevel = cveRules.resolve(candidate.library().groupId(),
-                        candidate.library().artifactId(), cveLevel);
+                UpdateLevel effectiveLevel = updatePolicy.getUpdateLevelForArtifact(candidate.library().groupId(),
+                        candidate.library().artifactId());
+                UpdateLevel effectiveCveLevel = cveOverridePolicy.getUpdateLevelForArtifact(
+                        candidate.library().groupId(), candidate.library().artifactId());
                 String customRule = rules.matchingDescriptor(candidate.library().groupId(), candidate.library().artifactId());
                 String cveCustomRule = cveRules.matchingDescriptor(candidate.library().groupId(), candidate.library().artifactId());
                 if (customRule != null || cveCustomRule != null) {
@@ -166,12 +184,14 @@ public final class PlanningCandidateBuilder {
                                     + "cveLevel={} cveRule={}", candidate.library().groupId(),
                             candidate.library().artifactId(), effectiveLevel, customRule, effectiveCveLevel, cveCustomRule);
                 }
-                VersionRecommendation recommendation = recommendation(candidate.library().groupId(),
-                        candidate.library().artifactId(), candidate.currentVersion(), versions, effectiveLevel,
-                        patternRules);
-                VersionRecommendation cveRecommendation = effectiveCveLevel == effectiveLevel ? recommendation
-                        : recommendation(candidate.library().groupId(), candidate.library().artifactId(),
-                                candidate.currentVersion(), versions, effectiveCveLevel, cveOverridePatternRules);
+                VersionRecommendation recommendation = updatePolicy.recommend(candidate.library().groupId(),
+                        candidate.library().artifactId(), candidate.currentVersion(),
+                        versionEntries(versions, candidate.library().groupId() + ":"
+                                + candidate.library().artifactId()));
+                VersionRecommendation cveRecommendation = cveOverridePolicy.recommend(
+                        candidate.library().groupId(), candidate.library().artifactId(),
+                        candidate.currentVersion(), versionEntries(versions, candidate.library().groupId() + ":"
+                                + candidate.library().artifactId()));
                 if (recommendation.recommendedVersion() == null && cveRecommendation.recommendedVersion() == null) {
                     warnings.add(issue("NO_VERSION_RECOMMENDATION", "library=" + candidate.library().groupId()
                             + ":" + candidate.library().artifactId() + " currentVersion=" + candidate.currentVersion()
@@ -202,9 +222,8 @@ public final class PlanningCandidateBuilder {
                         + String.join(",", versionCatalog.failureReasons(key)) + ")").toList()));
                 continue;
             }
-            CommonVersion common = highestCommonVersion(affected, versions, level, rules, patternRules);
-            CommonVersion cveCommon = highestCommonVersion(affected, versions, cveLevel, cveRules,
-                    cveOverridePatternRules);
+            CommonVersion common = highestCommonVersion(affected, versions, updatePolicy);
+            CommonVersion cveCommon = highestCommonVersion(affected, versions, cveOverridePolicy);
             if (common.version() == null && cveCommon.version() == null) {
                 boolean anyLibraryHasUpdate = common.anyIndividualRecommendation()
                         || cveCommon.anyIndividualRecommendation();
@@ -243,46 +262,46 @@ public final class PlanningCandidateBuilder {
     }
 
     private CommonVersion highestCommonVersion(List<LibraryVersion> affected,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel level,
-            CustomUpdateLevelRules customRules, UpdateLevelPatternRules patternRules) {
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            VersionUpdatePolicy updatePolicy) {
         Set<String> common = null;
-        String highestIndividual = null;
+        List<String> individualRecommendations = new ArrayList<>();
         boolean anyIndividualRecommendation = false;
         for (LibraryVersion library : affected) {
             List<VersionCacheDocument.VersionEntry> candidates = versions == null ? List.of()
                     : versions.getOrDefault(library.key(), List.of());
             VersionRecommendation recommendation;
-            UpdateLevel effectiveLevel = customRules.resolve(group(library.key()), artifact(library.key()), level);
-            String customRule = customRules.matchingDescriptor(group(library.key()), artifact(library.key()));
-            if (customRule != null) {
-                LOG.info("Custom update level applied library={} level={} rule={}", library.key(), effectiveLevel, customRule);
-            }
-            try { recommendation = recommendations.recommend(group(library.key()), artifact(library.key()),
-                    library.currentVersion(), candidates, effectiveLevel, patternRules); }
+            try { recommendation = updatePolicy.recommend(group(library.key()), artifact(library.key()),
+                    library.currentVersion(), candidates); }
             catch (RuntimeException exception) { return new CommonVersion(null, false, true); }
-            if (recommendation.recommendedVersion() != null && (highestIndividual == null
-                    || MavenVersionComparator.compareVersions(recommendation.recommendedVersion(), highestIndividual) > 0))
-                highestIndividual = recommendation.recommendedVersion();
+            if (recommendation.recommendedVersion() != null)
+                individualRecommendations.add(recommendation.recommendedVersion());
             anyIndividualRecommendation |= recommendation.recommendedVersion() != null;
             Set<String> eligible = new LinkedHashSet<>(recommendation.eligibleVersions());
+            if (library.currentVersion() != null && !library.currentVersion().isBlank())
+                eligible.add(library.currentVersion());
             if (common == null) common = eligible;
             else common.retainAll(eligible);
             if (common.isEmpty()) return new CommonVersion(null, false, anyIndividualRecommendation);
         }
         if (common == null || common.isEmpty())
             return new CommonVersion(null, false, anyIndividualRecommendation);
-        String target = common.stream().max(MavenVersionComparator::compareVersions).orElse(null);
-        return new CommonVersion(target, highestIndividual != null
-                && MavenVersionComparator.compareVersions(target, highestIndividual) < 0,
+        String selectedTarget = common.stream().max(pl.sca.fix.core.maven.MavenVersionComparator::compareVersions).orElse(null);
+        final String target = selectedTarget != null
+                && affected.stream().allMatch(item -> selectedTarget.equals(item.currentVersion()))
+                ? null : selectedTarget;
+        boolean limiting = target != null && individualRecommendations.stream()
+                .anyMatch(individual -> !target.equals(individual));
+        return new CommonVersion(target, limiting,
                 anyIndividualRecommendation);
     }
 
-    private VersionRecommendation recommendation(String groupId, String artifactId, String current,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions, UpdateLevel level,
-            UpdateLevelPatternRules patternRules) {
-        return recommendations.recommend(groupId, artifactId, current,
-                versions == null ? List.of() : versions.getOrDefault(groupId + ":" + artifactId, List.of()), level,
-                patternRules);
+    private static String group(String key) { return key.substring(0, key.indexOf(':')); }
+    private static String artifact(String key) { return key.substring(key.indexOf(':') + 1); }
+
+    private static List<VersionCacheDocument.VersionEntry> versionEntries(
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, String key) {
+        return versions == null ? List.of() : versions.getOrDefault(key, List.of());
     }
 
     private static List<DependencyTreeOccurrence> suppressRedundantTransitiveOccurrences(VulnerableLibrary library,
@@ -310,11 +329,6 @@ public final class PlanningCandidateBuilder {
                     item -> item.projectId() + "|" + item.previousNodeId(), LinkedHashMap::new,
                     java.util.stream.Collectors.toList())).values().stream()
                     .filter(group -> group.size() == entry.occurrences().size()).findFirst().orElse(List.of());
-        }
-        if (policy == AmbiguousStrategy.SHALLOWEST || policy == AmbiguousStrategy.PREFER_ROOT
-                || policy == AmbiguousStrategy.PREFER_DIRECT) {
-            return entry.occurrences().stream().min(Comparator.comparingInt(DependencyTreeOccurrence::depth)
-                    .thenComparing(DependencyTreeOccurrence::projectId)).stream().toList();
         }
         return List.of();
     }
@@ -350,8 +364,6 @@ public final class PlanningCandidateBuilder {
         return library.groupId() + ":" + library.artifactId() + ":" + library.version();
     }
 
-    private static String group(String key) { return key.substring(0, key.indexOf(':')); }
-    private static String artifact(String key) { return key.substring(key.indexOf(':') + 1); }
     private static PlanIssue issue(String reason, String message) { return new PlanIssue(reason, message); }
 
     private record LibraryVersion(String key, String currentVersion) {

@@ -39,17 +39,34 @@ public final class PlanTableRenderer {
     }
 
     public String render(List<PlanRow> rows) {
+        return renderPlan(rows, true);
+    }
+
+    /** Renders the plan body used in a Git commit message, without a status column. */
+    public String renderCommitPlan(List<PlanRow> rows) {
+        return renderPlan(rows, false);
+    }
+
+    private String renderPlan(List<PlanRow> rows, boolean includeStatus) {
         List<PlanRow> safeRows = rows == null ? List.of() : List.copyOf(rows);
         List<String[]> values = new ArrayList<>();
         for (PlanRow row : safeRows) {
             Objects.requireNonNull(row, "rows must not contain null");
-            values.add(new String[]{shortenDependency(row.dependency()), text(row.current()), text(row.target()),
-                    text(row.project()), text(row.strategy()), text(row.status())});
+            if (includeStatus) {
+                values.add(new String[]{shortenDependency(row.dependency()), text(row.current()), text(row.target()),
+                        text(row.project()), text(row.strategy()), text(row.status())});
+            } else {
+                values.add(new String[]{shortenDependency(row.dependency()), text(row.current()), text(row.target()),
+                        text(row.project()), text(row.strategy())});
+            }
         }
-        int[] widths = widths(values);
+        String[] headers = includeStatus
+                ? HEADERS
+                : new String[]{"Dependency", "Current", "Target", "Project", "Strategy"};
+        int[] widths = widths(values, headers);
         StringBuilder result = new StringBuilder("Plan:\n");
         border(result, widths);
-        row(result, HEADERS, widths);
+        row(result, headers, widths);
         border(result, widths);
         for (String[] value : values) row(result, value, widths);
         border(result, widths);
@@ -121,9 +138,9 @@ public final class PlanTableRenderer {
         return group.substring(0, limit - 1) + "…";
     }
 
-    private static int[] widths(List<String[]> rows) {
-        int[] result = new int[HEADERS.length];
-        for (int i = 0; i < HEADERS.length; i++) result[i] = HEADERS[i].length();
+    private static int[] widths(List<String[]> rows, String[] headers) {
+        int[] result = new int[headers.length];
+        for (int i = 0; i < headers.length; i++) result[i] = headers[i].length();
         for (String[] row : rows) for (int i = 0; i < result.length; i++) result[i] = Math.max(result[i], row[i].length());
         return result;
     }
