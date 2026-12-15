@@ -37,9 +37,9 @@ public final class PomEditor {
         String changed = switch (request.strategy().trim().toUpperCase()) {
             case "DIRECT_DEPENDENCY" -> replaceDependencyVersion(original, request, false);
             case "DEPENDENCY_MANAGEMENT" -> replaceDependencyVersion(original, request, true);
+            case "REMOVE_DEPENDENCY_MANAGEMENT" -> removeDependencyManagement(original, request);
             case "PROPERTY" -> replaceProperty(original, request);
             case "CVE_OVERRIDE" -> upsertOverride(original, request, indent);
-            case "REMOVE_CVE_OVERRIDE" -> removeOverride(original, request);
             case "REMOVE_PROPERTY" -> removeLocalProperty(original, request);
             case "UPGRADE_PARENT" -> "BOM".equalsIgnoreCase(request.details().get("editKind"))
                     ? request.details().get("editPropertyName") != null
@@ -238,26 +238,28 @@ public final class PomEditor {
         return result;
     }
 
-    private String removeOverride(String xml, PomEditRequest request) {
-        String propertyName = request.propertyName();
-        if (propertyName == null || propertyName.isBlank()) propertyName = "cve-override." + request.artifactId() + ".version";
+    private String removeDependencyManagement(String xml, PomEditRequest request) {
         ElementRange management = section(xml, "dependencyManagement", 0);
-        if (management == null) throw failure("OVERRIDE_NOT_OWNED", "dependencyManagement not found for " + coordinate(request));
+        if (management == null) throw failure("DEPENDENCY_MANAGEMENT_NOT_FOUND",
+                "dependencyManagement not found for " + coordinate(request));
         ElementRange dependencies = child(xml, management, "dependencies");
-        if (dependencies == null) throw failure("OVERRIDE_NOT_OWNED", "dependencyManagement dependencies not found");
+        if (dependencies == null) throw failure("DEPENDENCY_MANAGEMENT_NOT_FOUND",
+                "dependencyManagement dependencies not found");
         ElementRange dependency = children(xml, dependencies, "dependency").stream()
                 .filter(item -> matchesDependency(xml, item, request)).findFirst().orElse(null);
-        if (dependency == null) throw failure("OVERRIDE_NOT_OWNED", "CVE override dependency not found: " + coordinate(request));
-        ElementRange version = child(xml, dependency, "version");
-        if (version == null || !text(xml, version).equals("${" + propertyName + "}"))
-            throw failure("OVERRIDE_NOT_OWNED", "Dependency is not owned by CVE override: " + coordinate(request));
-        String result = removeRange(xml, dependency);
-        List<ElementRange> usages = all(result, propertyName);
-        if (!usages.isEmpty() && !result.contains("${" + propertyName + "}")) {
-            ElementRange property = usages.get(0);
-            result = removeRange(result, property);
+        if (dependency == null) throw failure("DEPENDENCY_MANAGEMENT_NOT_FOUND",
+                "Managed dependency not found: " + coordinate(request));
+        String expected = request.details().get("versionExpression");
+        if (expected == null || expected.isBlank()) {
+            String propertyName = request.details().get("propertyName");
+            expected = propertyName == null || propertyName.isBlank()
+                    ? request.currentVersion() : "${" + propertyName + "}";
         }
-        return result;
+        ElementRange version = child(xml, dependency, "version");
+        if (expected != null && version != null && !expected.equals(text(xml, version)))
+            throw failure("DEPENDENCY_MANAGEMENT_VERSION_MISMATCH", "Expected managed version " + expected
+                    + " but found " + text(xml, version) + " for " + coordinate(request));
+        return removeRange(xml, dependency);
     }
 
     private String removeLocalProperty(String xml, PomEditRequest request) {

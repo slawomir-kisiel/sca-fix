@@ -6,7 +6,7 @@ Narzędzie nie zastępuje skanera podatności. Raport OWASP Dependency-Check lub
 
 ## Wymagania
 
-- JDK 21 lub nowszy zgodny z ustawieniem projektu;
+- JDK 17 lub nowszy zgodny z ustawieniem projektu;
 - Maven 3.x dla platformy Maven albo .NET SDK dla platformy .NET;
 - Git dostępny w `PATH`;
 - połączenie z repozytoriami Maven dla budowania i pobierania zależności.
@@ -17,7 +17,8 @@ Do testów akceptacyjnych CLI wymagane są również działające polecenia `git
 
 - **`core`** — logika domenowa i pipeline: workspace, analiza Maven/.NET/Git, raporty, korelacja podatności, planowanie oraz stosowanie planu.
 - **`cli`** — samodzielne narzędzie wiersza poleceń. Podręcznik z pełnym opisem komend, parametrów i przykładów znajduje się w [`cli/README.md`](cli/README.md).
-- **`maven-plugin`** — moduł adaptera Maven z deklaracjami celów `sca-fix:scan` i `sca-fix:apply`. Integracja celów z wykonaniem pipeline’u nie jest jeszcze skonfigurowana, więc moduł jest obecnie szkieletem i nie należy traktować go jako gotowego interfejsu do uruchamiania analizy.
+- **`maven-plugin`** — moduł adaptera Maven z celami `scan`, `override-review`,
+  `apply` i `help`, uruchamiający wspólny pipeline CLI/core.
 - **`cli-ta`** — testy akceptacyjne uruchamiające rzeczywisty CLI na fixture’ach z POM-ami, raportami i oczekiwanymi planami. Są domyślnie pomijane w standardowym buildzie.
 
 Moduł `ui-backend` nie jest obecnie włączony do głównego builda Maven.
@@ -80,20 +81,23 @@ Instalacja modułu Maven Plugin wraz z `core` (na potrzeby dalszego developmentu
 mvn -pl maven-plugin -am install
 ```
 
-Moduł deklaruje cele `scan` i `apply`, ale ich uruchomienie obecnie kończy się komunikatem `MAVEN_PIPELINE_NOT_CONFIGURED`. Do wykonywania analizy i stosowania planów używaj samodzielnego CLI. Opcje CLI opisuje [`cli/README.md`](cli/README.md).
+Moduł Maven Plugin udostępnia cele `scan`, `override-review`, `apply` i `help`.
+Pełną listę właściwości `scaFix.*`, konfigurację planowania oraz przykłady
+wywołań opisuje [`maven-plugin/README.md`](maven-plugin/README.md). Samodzielne
+CLI pozostaje dostępne jako wariant do uruchamiania pipeline'u poza Mavenem.
 
 ## Przykłady użycia CLI
 
 Skan lokalnego repozytorium z istniejącym raportem JSON:
 
 ```shell
-java -jar cli/target/sca-fix-cli-0.2.0-all.jar scan --repository ./my-project --report-source file --report-input ./dependency-check-report.json
+java -jar cli/target/sca-fix-cli-0.7.0-all.jar scan --repository ./my-project --report-source file --report-input ./dependency-check-report.json
 ```
 
 Skan wraz z wygenerowaniem raportu OWASP i szczegółowym logowaniem:
 
 ```shell
-java -jar cli/target/sca-fix-cli-0.2.0-all.jar scan --repository ./my-project --report-source owasp --verbose
+java -jar cli/target/sca-fix-cli-0.7.0-all.jar scan --repository ./my-project --report-source owasp --verbose
 ```
 
 Opcje takie jak klucz NVD, filtrowanie projektów, kontynuowanie workspace’u, strategie planowania i stosowanie planu opisano w [podręczniku CLI](cli/README.md).

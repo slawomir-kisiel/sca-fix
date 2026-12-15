@@ -9,7 +9,7 @@ planowania.
 | Goal | Działanie |
 | --- | --- |
 | `scan` | Analiza raportu i przygotowanie planu; obsługuje źródło `file` lub `owasp`. |
-| `override-review` | Analiza Maven i przegląd override'ów bez raportu. |
+| `override-review` | Analiza Maven i przegląd lokalnych nadpisań bez raportu. |
 | `apply` | Jawne zastosowanie planu wskazanego przez `scaFix.plan` albo `scaFix.workspace`. |
 | `help` | Wyświetlenie tej samej pomocy co `sca-fix-cli --help`. |
 
@@ -21,11 +21,22 @@ Uruchom goal bezpośrednio przez pełne współrzędne pluginu albo po jego
 zainstalowaniu przez lokalny prefix:
 
 ```bash
-mvn pl.sca:sca-fix-maven-plugin:0.2.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
+mvn pl.sca:sca-fix-maven-plugin:0.7.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
 mvn sca-fix:override-review
 mvn sca-fix:scan -DscaFix.updateAll=true -DscaFix.updateLevel=MINOR
 mvn sca-fix:help
 ```
+
+Goal `override-review` sprawdza, czy lokalne nadpisania w POM-ach mogą zostać
+usunięte bez pogorszenia effective POM-u. W ramach jednego kumulatywnego
+sandboxu może utworzyć planowane operacje `REMOVE_VERSION`,
+`REMOVE_DEPENDENCY_MANAGEMENT` i `REMOVE_PROPERTY`. Odpowiednie sprawdzenia są
+wykonywane przez Maven po każdej tymczasowej zmianie, a oryginalne POM-y są
+przywracane po zakończeniu analizy.
+
+Strategia `REMOVE_CVE_OVERRIDE` nie jest już używana. Lokalny override CVE jest
+upraszczany przez usunięcie redundantnego wpisu `dependencyManagement`, a gdy
+property nie ma już innych użytkowników — przez zależne `REMOVE_PROPERTY`.
 
 Domyślnym repozytorium jest `${project.baseDir}`. Workspace i cache POM-ów
 znajdują się domyślnie w `${project.build.directory}/scafix/workspaces` oraz
@@ -234,7 +245,7 @@ względu na poufność zalecana jest zmienna środowiskowa.
 <plugin>
   <groupId>pl.sca</groupId>
   <artifactId>sca-fix-maven-plugin</artifactId>
-  <version>0.2.0</version>
+  <version>0.7.0</version>
   <configuration>
     <mode>up-to-date</mode>
     <reportSource>file</reportSource>

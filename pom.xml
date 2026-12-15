@@ -6,7 +6,7 @@
 
     <groupId>pl.sca</groupId>
     <artifactId>sca-fix-tool</artifactId>
-    <version>0.6.8</version>
+    <version>0.7.0</version>
     <packaging>pom</packaging>
     <name>sca-fix-tool</name>
 
