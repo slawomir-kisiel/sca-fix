@@ -1,0 +1,33 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.e1",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "app/pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.e1",
+      "artifactId" : "library-a"
+    },
+    "currentVersion" : "1.0.0",
+    "targetVersion" : "1.0.0",
+    "strategy" : "REMOVE_VERSION",
+    "finding" : null,
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "operation" : "REMOVE",
+      "affectedLibraries" : "scafixfixture.e1:library-a:1.0.0",
+      "targetElements" : "/project/dependencies/dependency/version"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ ],
+  "errors" : [ ],
+  "status" : "PLANNED"
+}

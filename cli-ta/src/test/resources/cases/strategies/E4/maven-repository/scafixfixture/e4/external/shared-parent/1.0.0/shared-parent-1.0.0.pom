@@ -1,0 +1,10 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>scafixfixture.e4.external</groupId><artifactId>shared-parent</artifactId><version>1.0.0</version>
+  <packaging>pom</packaging>
+  <properties><shared.version>1.0.0</shared.version></properties>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>scafixfixture.e4</groupId><artifactId>library-a</artifactId><version>${shared.version}</version><type>pom</type></dependency>
+    <dependency><groupId>scafixfixture.e4</groupId><artifactId>library-b</artifactId><version>${shared.version}</version><type>pom</type></dependency>
+  </dependencies></dependencyManagement>
+</project>

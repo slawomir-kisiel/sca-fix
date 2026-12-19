@@ -1,0 +1,5 @@
+{
+  "name": "A4.2",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json"
+}

@@ -2,7 +2,9 @@ package pl.sca.fix.core.maven;
 
 import java.io.ByteArrayInputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import javax.xml.XMLConstants;
 import javax.xml.parsers.DocumentBuilderFactory;
 import org.w3c.dom.Comment;
@@ -45,7 +47,7 @@ public final class EffectivePomParser {
             EffectivePom.Dependency parentValue = parent == null ? null : dependency(parent, null);
             return new Parsed(
                     text(project, "groupId"), text(project, "artifactId"), text(project, "version"),
-                    parentValue, dependencies(child(project, "dependencies")),
+                    properties(child(project, "properties")), parentValue, dependencies(child(project, "dependencies")),
                     dependencies(child(child(project, "dependencyManagement"), "dependencies")),
                     repositories(child(project, "repositories")), document);
         } catch (EffectivePomParseException exception) {
@@ -59,7 +61,23 @@ public final class EffectivePomParser {
                                    List<EffectivePom.PomSource> pomChain) {
         Parsed parsed = parse(path);
         return new EffectivePom(metadata, parsed.groupId(), parsed.artifactId(), parsed.version(),
-                parsed.parent(), parsed.dependencies(), parsed.dependencyManagement(), pomChain, parsed.repositories());
+                parsed.properties(), parsed.parent(), parsed.dependencies(), parsed.dependencyManagement(),
+                pomChain, parsed.repositories());
+    }
+
+    private Map<String, EffectivePom.Property> properties(Element container) {
+        if (container == null) return Map.of();
+        Map<String, EffectivePom.Property> result = new LinkedHashMap<>();
+        NodeList children = container.getChildNodes();
+        for (int index = 0; index < children.getLength(); index++) {
+            Node node = children.item(index);
+            if (!(node instanceof Element property)) continue;
+            String name = name(property);
+            if (name == null || name.isBlank()) continue;
+            result.put(name, new EffectivePom.Property(name, property.getTextContent(),
+                    versionLocation(container, property)));
+        }
+        return Map.copyOf(result);
     }
 
     private List<EffectivePom.Dependency> dependencies(Element container) {
@@ -103,7 +121,21 @@ public final class EffectivePomParser {
         EffectivePom.VersionLocation actual = location == null ? versionLocation(element, versionElement) : location;
         return new EffectivePom.Dependency(text(element, "groupId"), text(element, "artifactId"),
                 text(element, "version"), text(element, "scope"), text(element, "type"),
-                text(element, "classifier"), actual, propertyName(versionElement));
+                text(element, "classifier"), actual, propertyName(versionElement),
+                Boolean.valueOf("true".equalsIgnoreCase(text(element, "optional"))), exclusions(element));
+    }
+
+    private List<EffectivePom.Exclusion> exclusions(Element dependency) {
+        Element container = child(dependency, "exclusions");
+        if (container == null) return List.of();
+        List<EffectivePom.Exclusion> result = new ArrayList<>();
+        NodeList children = container.getChildNodes();
+        for (int i = 0; i < children.getLength(); i++) {
+            Node node = children.item(i);
+            if (node instanceof Element exclusion && "exclusion".equals(name(exclusion)))
+                result.add(new EffectivePom.Exclusion(text(exclusion, "groupId"), text(exclusion, "artifactId")));
+        }
+        return List.copyOf(result);
     }
 
     private static String propertyName(Element version) {
@@ -167,10 +199,12 @@ public final class EffectivePomParser {
     }
 
     public record Parsed(String groupId, String artifactId, String version,
+                         Map<String, EffectivePom.Property> properties,
                          EffectivePom.Dependency parent, List<EffectivePom.Dependency> dependencies,
                          List<EffectivePom.Dependency> dependencyManagement,
                          List<MavenRepositorySpec> repositories, Document document) {
         public Parsed {
+            properties = Map.copyOf(properties);
             dependencies = List.copyOf(dependencies);
             dependencyManagement = List.copyOf(dependencyManagement);
             repositories = List.copyOf(repositories);

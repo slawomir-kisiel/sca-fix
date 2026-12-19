@@ -29,7 +29,9 @@ public final class ScaFixPipeline {
     private static final List<WorkspaceState.Stage> ORDER = List.of(
             WorkspaceState.Stage.DISCOVERY, WorkspaceState.Stage.MAVEN_ANALYSIS,
             WorkspaceState.Stage.REPORT, WorkspaceState.Stage.CORRELATION,
-            WorkspaceState.Stage.OVERRIDE_REVIEW, WorkspaceState.Stage.PLANNING,
+            WorkspaceState.Stage.PLANNING, WorkspaceState.Stage.UPDATE_ALL,
+            WorkspaceState.Stage.OVERRIDE_REVIEW,
+            WorkspaceState.Stage.COMPACTING,
             WorkspaceState.Stage.APPLY, WorkspaceState.Stage.PUBLISH, WorkspaceState.Stage.SUMMARY);
 
     private final WorkspaceStorePort store;
@@ -215,12 +217,25 @@ public final class ScaFixPipeline {
 
     private List<WorkspaceState.Stage> selectedStages(PipelineRequest request) {
         List<WorkspaceState.Stage> result = new ArrayList<>();
+        // A standalone apply is identified by an apply request without any
+        // scan-only input. The CLI deliberately clears report/update/review
+        // flags for this mode, so an existing workspace config cannot cause a
+        // full Maven analysis before the plan is applied.
+        if (request.apply() && !request.reportAvailable() && !request.updateAll()
+                && !request.overrideReview()) {
+            result.add(WorkspaceState.Stage.APPLY);
+            if (request.commit() || request.push()) result.add(WorkspaceState.Stage.PUBLISH);
+            result.add(WorkspaceState.Stage.SUMMARY);
+            return result;
+        }
         result.add(WorkspaceState.Stage.DISCOVERY);
         result.add(WorkspaceState.Stage.MAVEN_ANALYSIS);
         if (request.reportAvailable()) result.addAll(List.of(WorkspaceState.Stage.REPORT,
                 WorkspaceState.Stage.CORRELATION));
-        if (request.overrideReview()) result.add(WorkspaceState.Stage.OVERRIDE_REVIEW);
-        if (request.reportAvailable() || request.updateAll()) result.add(WorkspaceState.Stage.PLANNING);
+        if (request.reportAvailable()) result.add(WorkspaceState.Stage.PLANNING);
+        if (request.updateAll()) result.add(WorkspaceState.Stage.UPDATE_ALL);
+        if (request.overrideReview()) result.addAll(List.of(WorkspaceState.Stage.OVERRIDE_REVIEW,
+                WorkspaceState.Stage.COMPACTING));
         if (request.apply()) result.add(WorkspaceState.Stage.APPLY);
         if (request.commit() || request.push()) result.add(WorkspaceState.Stage.PUBLISH);
         result.add(WorkspaceState.Stage.SUMMARY);

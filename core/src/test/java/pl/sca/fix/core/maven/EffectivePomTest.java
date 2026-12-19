@@ -7,9 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
+import java.nio.file.attribute.FileTime;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -64,6 +68,57 @@ class EffectivePomTest {
         assertEquals("dependencyManagement", model.dependencyIndex().get("org.example:lib")
                 .get(1).section());
         assertEquals("https://repo.example/maven", model.repositories().get(0).url());
+    }
+
+    @Test
+    void serializesOptionalAndExclusionsAndPreservesSetSemantics() throws Exception {
+        EffectivePom.Dependency dependency = new EffectivePom.Dependency(
+                "org.example", "library", "1.0.0", "compile", "jar", "tests",
+                new EffectivePom.VersionLocation("com.test:parent:1.0", 12), "library.version",
+                true, List.of(new EffectivePom.Exclusion("org.one", "first"),
+                        new EffectivePom.Exclusion("org.two", "second")));
+        EffectivePom model = new EffectivePom(
+                new EffectivePom.Metadata("hash", Instant.parse("2026-01-01T00:00:00Z")),
+                "com.test", "app", "1.0.0", Map.of(), null, List.of(dependency), List.of(), List.of(), List.of());
+
+        EffectivePom restored = new EffectivePomJsonCodec(new NioFileSystemAdapter())
+                .read(writeJson(model));
+        EffectivePom.Dependency actual = restored.dependencies().get(0);
+
+        assertTrue(actual.optional());
+        assertEquals("library.version", actual.versionProperty());
+        assertEquals(Set.of("org.one:first", "org.two:second"), actual.exclusions().stream()
+                .map(EffectivePom.Exclusion::key).collect(java.util.stream.Collectors.toSet()));
+        assertEquals(Set.of("org.one:first", "org.two:second"), List.of(
+                new EffectivePom.Exclusion("org.two", "second"),
+                new EffectivePom.Exclusion("org.one", "first")).stream()
+                .map(EffectivePom.Exclusion::key).collect(java.util.stream.Collectors.toSet()));
+    }
+
+    private Path writeJson(EffectivePom model) throws Exception {
+        Path path = temporaryDirectory.resolve("effective-pom.json");
+        Files.write(path, new EffectivePomJsonCodec(new NioFileSystemAdapter()).writeBytes(model));
+        return path;
+    }
+
+    @Test
+    void parsesPropertiesAndTheirMavenProvenance() throws Exception {
+        Path file = temporaryDirectory.resolve("effective-pom-properties.xml");
+        Files.writeString(file, """
+                <project>
+                  <groupId>com.test</groupId><artifactId>app</artifactId><version>1.0</version>
+                  <properties>
+                    <a.version>1.0.0</a.version> <!-- com.test:parent:2.0, line 7 -->
+                  </properties>
+                </project>
+                """);
+
+        EffectivePom model = new EffectivePomParser(new NioFileSystemAdapter()).parseModel(file,
+                new EffectivePom.Metadata("hash", java.time.Instant.now()), List.of());
+
+        assertEquals("1.0.0", model.properties().get("a.version").value());
+        assertEquals("com.test:parent:2.0", model.properties().get("a.version").location().artifact());
+        assertEquals(7, model.properties().get("a.version").location().line());
     }
 
     @Test
@@ -189,6 +244,25 @@ class EffectivePomTest {
                 temporaryDirectory.resolve("cache"), false);
 
         assertFalse(cache.load(request).fromCache());
+        assertTrue(cache.load(request).fromCache());
+        assertEquals(1, invocations.get());
+    }
+
+    @Test
+    void reusesCacheWhenOnlySourceLastModifiedChanges() throws Exception {
+        Path repository = temporaryDirectory.resolve("repo");
+        Path child = repository.resolve("pom.xml");
+        Files.createDirectories(repository);
+        Files.writeString(child,
+                "<project><groupId>com.test</groupId><artifactId>app</artifactId><version>1.0</version></project>");
+        AtomicInteger invocations = new AtomicInteger();
+        EffectivePomCache cache = new EffectivePomCache(new NioFileSystemAdapter(), new FakeMaven(invocations));
+        EffectivePomCacheRequest request = new EffectivePomCacheRequest(repository, child,
+                temporaryDirectory.resolve("cache"), false);
+
+        assertFalse(cache.load(request).fromCache());
+        Files.setLastModifiedTime(child, FileTime.fromMillis(System.currentTimeMillis() + 10_000));
+
         assertTrue(cache.load(request).fromCache());
         assertEquals(1, invocations.get());
     }

@@ -36,6 +36,28 @@ class PlanDocumentJsonCodecTest {
                 plan(item("one", "C:/checkout/pom.xml", "1.4.0"))));
         assertThrows(PlanValidationException.class, () -> new PlanDocumentJsonCodec().write(plan(
                 item("one", "pom.xml", "1.4.0"), item("two", "pom.xml", "1.5.0"))));
+        PlanItem sameTargetDifferentStrategy = new PlanItem("two",
+                new PlanProject("com.example", "app", "1.0.0", "pom.xml"),
+                new PlanArtifact("org.example", "library"), "1.2.3", "1.4.0",
+                "DIRECT_DEPENDENCY", null, "hash", "commit", "PLANNED", List.of(), List.of(),
+                java.util.Map.of("targetElements", "/project/dependencies/dependency/version"));
+        assertThrows(PlanValidationException.class, () -> new PlanDocumentJsonCodec().write(plan(
+                item("one", "pom.xml", "1.4.0"), sameTargetDifferentStrategy)));
+    }
+
+    @Test
+    void allowsDifferentOverrideReviewOperationsForOneArtifact() {
+        PlanItem removeVersion = item("version", "pom.xml", "1.0.0");
+        PlanItem removeProperty = new PlanItem("property",
+                removeVersion.project(), removeVersion.artifact(), "1.0.0", "1.1.0",
+                "REMOVE_PROPERTY", null, "hash", "commit", "PLANNED", List.of(), List.of(),
+                java.util.Map.of("propertyName", "a.version", "targetElements", "/project/properties/a.version"));
+        PlanItem removeManagement = new PlanItem("management",
+                removeVersion.project(), removeVersion.artifact(), "1.0.0", "1.1.0",
+                "REMOVE_DEPENDENCY_MANAGEMENT", null, "hash", "commit", "PLANNED", List.of(), List.of(),
+                java.util.Map.of("targetElements", "/project/dependencyManagement/dependencies/dependency"));
+
+        new PlanDocumentJsonCodec().write(plan(removeVersion, removeProperty, removeManagement));
     }
 
     private static PlanDocument plan(PlanItem... items) {
@@ -47,6 +69,7 @@ class PlanDocumentJsonCodecTest {
     private static PlanItem item(String id, String pomPath, String target) {
         return new PlanItem(id, new PlanProject("com.example", "app", "1.0.0", pomPath),
                 new PlanArtifact("org.example", "library"), "1.2.3", target,
-                "DIRECT_DEPENDENCY", null, "hash", "commit", "PLANNED", List.of(), List.of());
+                "REMOVE_VERSION", null, "hash", "commit", "PLANNED", List.of(), List.of(),
+                java.util.Map.of("targetElements", "/project/dependencies/dependency/version"));
     }
 }

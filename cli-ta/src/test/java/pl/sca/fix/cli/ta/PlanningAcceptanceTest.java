@@ -14,8 +14,14 @@ import java.util.List;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.HashSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.w3c.dom.Element;
+import org.w3c.dom.NamedNodeMap;
+import org.w3c.dom.Node;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import pl.sca.fix.cli.CliApplication;
@@ -82,6 +88,15 @@ class PlanningAcceptanceTest {
             assertEquals(hasApplicableUpgrade ? 1 : 0, exitCode,
                     testCase.relativePath() + " --result UPGRADE did not match plan contents");
             assertFixtureRepositoryUnchanged(repository);
+            if (testCase.applyExpectedRepository() != null) {
+                int applyExitCode = CliApplication.run(new String[] {
+                        "apply", "--plan", actualPlan.toAbsolutePath().toString(),
+                        "--repository", repository.toAbsolutePath().toString(),
+                        "--workspace-root", workspaceRoot.toAbsolutePath().toString()
+                });
+                assertEquals(0, applyExitCode, testCase.relativePath() + " apply failed");
+                assertAppliedRepository(testCase.applyExpectedRepository(), repository);
+            }
         } finally {
             if (previousMavenRepository == null) System.clearProperty("maven.repo.local");
             else System.setProperty("maven.repo.local", previousMavenRepository);
@@ -238,6 +253,54 @@ class PlanningAcceptanceTest {
         assertTrue(output.isBlank(), "CLI left temporary POM changes behind:\n" + output);
     }
 
+    private static void assertAppliedRepository(Path expectedRoot, Path repository) throws IOException {
+        try (Stream<Path> paths = Files.walk(expectedRoot)) {
+            for (Path expected : paths.filter(Files::isRegularFile).toList()) {
+                Path relative = expectedRoot.relativize(expected);
+                Path actual = repository.resolve(relative).normalize();
+                assertTrue(Files.isRegularFile(actual), "Applied file is missing: " + relative);
+                if (expected.getFileName().toString().endsWith(".xml")) {
+                    assertEquals(xmlShape(expected), xmlShape(actual), "Applied XML differs: " + relative);
+                } else {
+                    assertEquals(Files.readString(expected), Files.readString(actual),
+                            "Applied file differs: " + relative);
+                }
+            }
+        }
+    }
+
+    private static String xmlShape(Path file) throws IOException {
+        try {
+            var factory = DocumentBuilderFactory.newInstance();
+            factory.setNamespaceAware(true);
+            Element root = factory.newDocumentBuilder().parse(file.toFile()).getDocumentElement();
+            return xmlShape(root);
+        } catch (Exception exception) {
+            throw new IOException("Unable to parse applied XML: " + file, exception);
+        }
+    }
+
+    private static String xmlShape(Element element) {
+        StringBuilder result = new StringBuilder("<").append(element.getNodeName());
+        NamedNodeMap attributes = element.getAttributes();
+        List<String> names = new java.util.ArrayList<>();
+        for (int index = 0; index < attributes.getLength(); index++)
+            names.add(attributes.item(index).getNodeName());
+        names.sort(String::compareTo);
+        for (String name : names) result.append(' ').append(name).append('=').append(element.getAttribute(name));
+        result.append('>');
+        List<Element> children = new java.util.ArrayList<>();
+        StringBuilder text = new StringBuilder();
+        for (int index = 0; index < element.getChildNodes().getLength(); index++) {
+            Node child = element.getChildNodes().item(index);
+            if (child instanceof Element childElement) children.add(childElement);
+            else if (child.getNodeType() == Node.TEXT_NODE) text.append(child.getTextContent());
+        }
+        if (children.isEmpty()) result.append(text.toString().replaceAll("\\s+", " ").trim());
+        else for (Element child : children) result.append(xmlShape(child));
+        return result.append("</").append(element.getNodeName()).append('>').toString();
+    }
+
     private static void assertPlanMatches(String name, Path expectedFile, JsonNode actual, Path repository) throws IOException {
         JsonNode normalizedActual = normalize(actual);
         JsonNode expected = JSON.readTree(Files.readString(expectedFile));
@@ -251,12 +314,28 @@ class PlanningAcceptanceTest {
         ObjectNode expected = (ObjectNode) normalize(source);
         JsonNode items = expected.get("items");
         if (items != null && items.isArray()) {
+            Map<String, Integer> pomOccurrences = new HashMap<>();
             for (JsonNode item : items) {
                 String pomPath = item.path("project").path("pomPath").asText();
                 Path pom = repository.resolve(pomPath).normalize();
                 assertTrue(pom.startsWith(repository.toAbsolutePath().normalize()) && Files.isRegularFile(pom),
                         "Expected plan references a missing or external POM: " + pomPath);
-                ((ObjectNode) item).put("pomSha256", sha256(pom));
+                // Most fixtures describe a plan generated from the original
+                // checkout and therefore omit the hash for convenience.  A
+                // cumulative plan may contain a later item for the same POM,
+                // whose hash intentionally represents the state after an
+                // earlier accepted transaction edit.  Preserve such an
+                // explicitly declared hash instead of replacing it with the
+                // initial fixture hash.
+                ObjectNode object = (ObjectNode) item;
+                int occurrence = pomOccurrences.merge(pomPath, 1, Integer::sum);
+                JsonNode expectedHash = object.get("pomSha256");
+                boolean hashMatcher = expectedHash instanceof ObjectNode matcher
+                        && matcher.size() == 1 && matcher.has("matches");
+                if (!hashMatcher && (occurrence == 1 || !object.has("pomSha256")
+                        || object.path("pomSha256").asText().isBlank())) {
+                    object.put("pomSha256", sha256(pom));
+                }
             }
         }
         return expected;

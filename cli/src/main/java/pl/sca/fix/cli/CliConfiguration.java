@@ -58,7 +58,8 @@ public record CliConfiguration(
         List<String> cveOverrideRejectPatterns,
         String branch,
         String pushMode,
-        String commitMessagePattern) {
+        String commitMessagePattern,
+        boolean repair) {
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
                             List<String> projects, String reportSource, String reportInput, String reportOutput,
                             String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
@@ -76,7 +77,7 @@ public record CliConfiguration(
                 proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel, nvdApiKey,
                 nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
                 parentPropertyOverrideStrategy, threads, resultMode, updateAll, List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN,
-                List.of(), List.of(), null, null, null);
+                List.of(), List.of(), null, null, null, false);
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -95,7 +96,7 @@ public record CliConfiguration(
                 proxyUsername, proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
                 nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
                 parentPropertyOverrideStrategy, 1, CliResultMode.SUCCESS, false,
-                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
+                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false);
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -114,7 +115,7 @@ public record CliConfiguration(
                 proxyUsername, proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
                 nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
                 parentPropertyOverrideStrategy, threads, CliResultMode.SUCCESS, false,
-                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
+                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false);
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -127,7 +128,7 @@ public record CliConfiguration(
                 overrideReview, configFile, workspaceRoot, pomsRoot, verbose, null, null, null, null, false, List.of(), List.of(), UpdateLevel.PATCH,
                 null, "nvd", "ossindex", "12.1.9", "json", ParentPropertyOverrideStrategy.DEEPEST_PARENT, 1,
                 CliResultMode.SUCCESS, false, List.of(), List.of(), List.of(), List.of(), List.of(),
-                BuildPlatform.MAVEN, List.of(), List.of(), null, null, null);
+                BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false);
     }
 
     public CliConfiguration {

@@ -34,7 +34,7 @@ public final class CliConfigurationParser {
             "cve-override-reject-pattern", "managed-external-projects");
     private static final Set<String> KNOWN = Set.of("schemaVersion", "repository", "projects", "report-source", "report-input",
             "report-output", "plan", "update-level", "ambiguous-strategy", "version-info-ttl",
-            "ignore-local-changes", "commit", "push", "override-review", "workspace-root", "poms-root",
+            "ignore-local-changes", "commit", "push", "override-review", "repair", "workspace-root", "poms-root",
             "reportAvailable", "apply", "disable-strategy", "update-skip", "cve-override-update-level", "verbose", "proxy-host", "proxy-port", "proxy-username", "proxy-password",
             "nvd-api-key", "nvd-api-server-id", "oss-index-server-id", "dependency-check-version", "report-format",
             "custom-update-level", "cve-override-custom-update-level",
@@ -59,7 +59,12 @@ public final class CliConfigurationParser {
             Map.entry("customUpdateLevels", "custom-update-level"),
             Map.entry("cveOverrideCustomUpdateLevels", "cve-override-custom-update-level"),
             Map.entry("versionPatterns", "version-pattern"),
+            // PipelineConfiguration writes the component field name to workspace config.
+            Map.entry("updateLevelPatterns", "version-pattern"),
             Map.entry("cveOverrideVersionPatterns", "cve-override-version-pattern"),
+            // PipelineConfiguration serializes the canonical field name. Keep it
+            // accepted when a workspace is resumed with --continue.
+            Map.entry("cveOverrideUpdateLevelPatterns", "cve-override-version-pattern"),
             Map.entry("rejectPatterns", "reject-pattern"),
             Map.entry("cveOverrideRejectPatterns", "cve-override-reject-pattern"),
             Map.entry("managedExternalProjects", "managed-external-projects"),
@@ -72,7 +77,7 @@ public final class CliConfigurationParser {
             Map.entry("pushMode", "push"),
             Map.entry("updateAll", "updateAll"),
             Map.entry("commitMessagePattern", "commit-message-pattern"));
-    private static final Set<String> BOOLEAN = Set.of("ignore-local-changes", "commit", "override-review", "apply", "updateAll");
+    private static final Set<String> BOOLEAN = Set.of("ignore-local-changes", "commit", "override-review", "repair", "apply", "updateAll");
     private final ObjectMapper mapper = new ObjectMapper();
 
     public CliConfiguration parse(String... arguments) {
@@ -144,6 +149,21 @@ public final class CliConfigurationParser {
         } else if (bool(values, "commit")) {
             values.put("apply", true);
         }
+        // A scan result is persisted in the workspace configuration so that a
+        // continued scan can reproduce the original invocation.  It is not an
+        // input to apply, however, and must not make applying that workspace
+        // fail validation.  Keep an explicitly supplied --result visible so
+        // that the command-specific validation can still reject it.
+        if (command == CliCommand.APPLY && !cliValues.containsKey("result")) {
+            values.remove("result");
+        }
+        // The scan snapshot may persist apply=true.  The apply command is
+        // already an apply operation, so an inherited value must not be
+        // rejected as if --apply had been supplied to a non-scan command.
+        // Keep an explicitly supplied --apply visible for command validation.
+        if (command == CliCommand.APPLY && !cliValues.containsKey("apply")) {
+            values.remove("apply");
+        }
         values.put("cve-override-update-level", resolvedCveOverrideUpdateLevel(values, cliValues));
         if (command == CliCommand.SCAN && mode == ScanMode.CONTINUE
                 && string(values, "report-source") == null && bool(values, "reportAvailable")) {
@@ -180,10 +200,14 @@ public final class CliConfigurationParser {
                 enumValue(BuildPlatform.class, string(v, "platform"), "platform"),
                 listOrEmpty(v.get("reject-pattern")), listOrEmpty(v.get("cve-override-reject-pattern")),
                 string(v, "branch") == null ? pushBranch(v) : string(v, "branch"), pushMode(v),
-                string(v, "commit-message-pattern"));
+                string(v, "commit-message-pattern"), bool(v, "repair"));
     }
 
     private void validate(CliCommand command, ScanMode mode, String workspaceId, boolean workspaceOptionSeen, Map<String, Object> v) {
+        if (bool(v, "repair")) {
+            if (command != CliCommand.SCAN) error("REPAIR_NOT_ALLOWED", "repair", "--repair is available only for scan");
+            return;
+        }
         if (command == CliCommand.APPLY && v.containsKey("result"))
             error("OPTION_NOT_APPLICABLE", "result", "--result is available only for scan and override-review");
         proxy(v);
@@ -231,7 +255,8 @@ public final class CliConfigurationParser {
             if (v.get("report-input") != null || v.get("report-source") != null) error("REPORT_NOT_ALLOWED", "report-input", "OverrideReview does not accept a report");
             return;
         }
-        boolean reportOptional = command == CliCommand.SCAN && bool(v, "updateAll");
+        boolean reportOptional = command == CliCommand.SCAN
+                && (bool(v, "updateAll") || bool(v, "override-review"));
         if (!reportOptional) {
             String source = string(v, "report-source");
             if (source == null) error("REPORT_REQUIRED", "report-source", "Scan requires a report source");
@@ -248,6 +273,7 @@ public final class CliConfigurationParser {
         values.put("projects", List.of("*")); values.put("update-level", "MINOR");
         values.put("ambiguous-strategy", "ALL"); values.put("version-info-ttl", "R1d,S10m");
         values.put("ignore-local-changes", false); values.put("commit", false); values.put("override-review", false);
+        values.put("repair", false);
         values.put("parent-property-override-strategy", "DEEPEST_PARENT");
         values.put("verbose", false); values.put("workspace-root", "target/scafix/workspaces"); values.put("poms-root", "target/scafix/poms");
         values.put("threads", 1);

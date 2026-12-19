@@ -131,7 +131,13 @@ public final class PlanningCandidateBuilder {
             }
             List<DependencyTreeOccurrence> selected = select(entry, strategy);
             if (selected.isEmpty()) {
-                warnings.add(selectionIssue(entry, findingKey, strategy));
+                // A correlation entry can be orphaned because the report points to a
+                // different resolved version.  CorrelationService already emitted a
+                // precise REPORT_VERSION_MISMATCH in that case; do not hide it behind
+                // the generic ORPHAN_DEPENDENCY diagnostic.
+                if (entry.warnings().isEmpty()) {
+                    warnings.add(selectionIssue(entry, findingKey, strategy));
+                }
                 continue;
             }
             selected = suppressRedundantTransitiveOccurrences(library, selected, byId);

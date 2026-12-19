@@ -102,6 +102,43 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void ignoresResultPersistedInConfigWhenApplyingWorkspacePlan() throws Exception {
+        Path config = temp.resolve("scan-config.json");
+        Files.writeString(config, "{\"resultMode\":\"UPGRADE\"}");
+
+        CliConfiguration result = parser.parse("apply", "--repository", "checkout", "--plan", "plan.json",
+                "--config", config.toString());
+
+        assertEquals(CliResultMode.SUCCESS, result.resultMode());
+    }
+
+    @Test
+    void ignoresResultPersistedInWorkspaceConfigWhenApplyingWorkspacePlan() throws Exception {
+        Path workspaceRoot = temp.resolve("workspaces");
+        Files.createDirectories(workspaceRoot.resolve("20261220.5"));
+        Files.writeString(workspaceRoot.resolve("20261220.5").resolve("config.json"),
+                "{\"resultMode\":\"UPGRADE\"}");
+
+        CliConfiguration result = parser.parse("apply", "--workspace", "20261220.5",
+                "--workspace-root", workspaceRoot.toString());
+
+        assertEquals(CliResultMode.SUCCESS, result.resultMode());
+    }
+
+    @Test
+    void ignoresApplyPersistedInWorkspaceConfigWhenApplyingWorkspacePlan() throws Exception {
+        Path workspaceRoot = temp.resolve("workspaces-apply");
+        Files.createDirectories(workspaceRoot.resolve("20261220.6"));
+        Files.writeString(workspaceRoot.resolve("20261220.6").resolve("config.json"),
+                "{\"apply\":true}");
+
+        CliConfiguration result = parser.parse("apply", "--workspace", "20261220.6",
+                "--workspace-root", workspaceRoot.toString());
+
+        assertTrue(result.command() == CliCommand.APPLY);
+    }
+
+    @Test
     void parsesThreadCountAndRejectsNonPositiveValues() {
         CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json", "--threads", "5");
@@ -237,6 +274,37 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void acceptsCanonicalCveOverrideVersionPatternKeyWrittenToWorkspaceConfig() throws Exception {
+        Path config = temp.resolve("canonical-cve-version-pattern.json");
+        Files.writeString(config, """
+                {
+                  "cveOverrideUpdateLevelPatterns": ["org.example:library:.*-line-.*"]
+                }
+                """);
+
+        CliConfiguration result = parser.parse("apply", "--repository", "checkout", "--plan", "plan.json",
+                "--config", config.toString());
+
+        assertEquals(List.of("org.example:library:.*-line-.*"),
+                result.cveOverrideUpdateLevelPatterns());
+    }
+
+    @Test
+    void acceptsCanonicalUpdateLevelPatternKeyWrittenToWorkspaceConfig() throws Exception {
+        Path config = temp.resolve("canonical-update-level-pattern.json");
+        Files.writeString(config, """
+                {
+                  "updateLevelPatterns": ["org.example:library:.*-line-.*"]
+                }
+                """);
+
+        CliConfiguration result = parser.parse("apply", "--repository", "checkout", "--plan", "plan.json",
+                "--config", config.toString());
+
+        assertEquals(List.of("org.example:library:.*-line-.*"), result.updateLevelPatterns());
+    }
+
+    @Test
     void resolvesCveOverrideLevelWithItsDedicatedPrecedence() throws Exception {
         Path root = temp.resolve("workspaces");
         Path workspace = root.resolve("ws-cve");
@@ -301,6 +369,14 @@ class CliConfigurationParserTest {
         assertEquals(CliCommand.OVERRIDE_REVIEW, result.command());
         assertFalse(result.overrideReview());
         assertTrue(result.projects().contains("*"));
+    }
+
+    @Test
+    void scanOverrideReviewDoesNotRequireReport() {
+        CliConfiguration result = parser.parse("scan", "--repository", "checkout", "--override-review");
+        assertEquals(CliCommand.SCAN, result.command());
+        assertTrue(result.overrideReview());
+        assertEquals(null, result.reportSource());
     }
 
     @Test

@@ -59,7 +59,7 @@ public final class PomSourceModelReader {
         }
     }
 
-    void clearCache() { cache.clear(); }
+    public void clearCache() { cache.clear(); }
 
     ReadStats stats() { return new ReadStats(reads.sum(), parses.sum(), cacheHits.sum()); }
 
@@ -75,6 +75,8 @@ public final class PomSourceModelReader {
             Map<String, String> parent = new LinkedHashMap<>();
             List<String> modules = new ArrayList<>();
             MutableDependency currentDependency = null;
+            String exclusionGroup = null;
+            String exclusionArtifact = null;
             String captureName = null;
             String captureScope = null;
             StringBuilder capture = null;
@@ -94,6 +96,18 @@ public final class PomSourceModelReader {
                                 ? VersionSource.SourceSection.DEPENDENCIES
                                 : VersionSource.SourceSection.DEPENDENCY_MANAGEMENT;
                         currentDependency = new MutableDependency(section, reader.getLocation().getLineNumber(), depth);
+                    } else if (currentDependency != null && "exclusion".equals(name)
+                            && parentPath.endsWith("/dependencies/dependency/exclusions")) {
+                        exclusionGroup = null;
+                        exclusionArtifact = null;
+                    } else if (currentDependency != null && exclusionGroup == null
+                            && depth == currentDependency.depth + 3 && "groupId".equals(name)
+                            && parentPath.endsWith("/exclusions/exclusion")) {
+                        captureName = name; captureScope = "exclusionGroup"; capture = new StringBuilder(); captureDepth = depth;
+                    } else if (currentDependency != null && exclusionArtifact == null
+                            && depth == currentDependency.depth + 3 && "artifactId".equals(name)
+                            && parentPath.endsWith("/exclusions/exclusion")) {
+                        captureName = name; captureScope = "exclusionArtifact"; capture = new StringBuilder(); captureDepth = depth;
                     } else if (currentDependency != null && depth == currentDependency.depth + 1
                             && isDependencyField(name)) {
                         captureName = name;
@@ -129,6 +143,8 @@ public final class PomSourceModelReader {
                         String value = capture.toString().trim();
                         switch (captureScope) {
                             case "dependency" -> currentDependency.set(captureName, value);
+                            case "exclusionGroup" -> exclusionGroup = value;
+                            case "exclusionArtifact" -> exclusionArtifact = value;
                             case "property" -> {
                                 PropertyDefinition old = properties.get(captureName);
                                 properties.put(captureName, new PropertyDefinition(captureName, value, old.line()));
@@ -141,6 +157,14 @@ public final class PomSourceModelReader {
                         captureScope = null;
                         capture = null;
                         captureDepth = -1;
+                    }
+                    if (currentDependency != null && "exclusion".equals(name)
+                            && depth == currentDependency.depth + 2) {
+                        if (exclusionGroup != null && exclusionArtifact != null) {
+                            currentDependency.exclusions.add(exclusionGroup + ":" + exclusionArtifact);
+                        }
+                        exclusionGroup = null;
+                        exclusionArtifact = null;
                     }
                     if (currentDependency != null && depth == currentDependency.depth && "dependency".equals(name)) {
                         dependencies.add(currentDependency.toDefinition());
@@ -168,7 +192,7 @@ public final class PomSourceModelReader {
     }
 
     private static boolean isDependencyField(String name) {
-        return List.of("groupId", "artifactId", "version", "scope", "type", "classifier").contains(name);
+        return List.of("groupId", "artifactId", "version", "scope", "type", "classifier", "optional").contains(name);
     }
 
     private static String joined(Deque<String> path) { return "/" + String.join("/", path); }
@@ -188,7 +212,18 @@ public final class PomSourceModelReader {
 
     public record DependencyDefinition(String groupId, String artifactId, String version, String scope,
                                 String type, String classifier, VersionSource.SourceSection section,
-                                int startLine, int versionLine) {
+                                int startLine, int versionLine, Boolean optional,
+                                List<String> exclusions) {
+        public DependencyDefinition(String groupId, String artifactId, String version, String scope,
+                String type, String classifier, VersionSource.SourceSection section,
+                int startLine, int versionLine) {
+            this(groupId, artifactId, version, scope, type, classifier, section, startLine, versionLine,
+                    false, List.of());
+        }
+        public DependencyDefinition {
+            exclusions = List.copyOf(exclusions == null ? List.of() : exclusions);
+            optional = optional == null ? Boolean.FALSE : optional;
+        }
         public String key() { return groupId == null || artifactId == null ? "" : groupId + ":" + artifactId; }
     }
 
@@ -204,6 +239,8 @@ public final class PomSourceModelReader {
         private String scope;
         private String type;
         private String classifier;
+        private boolean optional;
+        private final List<String> exclusions = new ArrayList<>();
         private int versionLine;
 
         private MutableDependency(VersionSource.SourceSection section, int startLine, int depth) {
@@ -220,13 +257,14 @@ public final class PomSourceModelReader {
                 case "scope" -> scope = value;
                 case "type" -> type = value;
                 case "classifier" -> classifier = value;
+                case "optional" -> optional = Boolean.parseBoolean(value);
                 default -> { }
             }
         }
 
         private DependencyDefinition toDefinition() {
             return new DependencyDefinition(groupId, artifactId, version, scope, type, classifier,
-                    section, startLine, versionLine);
+                    section, startLine, versionLine, optional, exclusions);
         }
     }
 }

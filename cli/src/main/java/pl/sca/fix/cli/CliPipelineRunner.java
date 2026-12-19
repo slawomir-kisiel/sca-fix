@@ -45,13 +45,16 @@ public final class CliPipelineRunner {
             case RESTART -> PipelineMode.RESTART;
         };
         boolean standaloneOverrideReview = configuration.command() == CliCommand.OVERRIDE_REVIEW;
-        boolean apply = configuration.command() == CliCommand.APPLY || configuration.apply();
-        boolean updateAll = configuration.updateAll();
-        boolean reportAvailable = configuration.reportSource() != null;
+        boolean standaloneApply = configuration.command() == CliCommand.APPLY;
+        boolean apply = standaloneApply || configuration.apply();
+        // A standalone apply consumes an existing plan. Scan-only settings
+        // persisted in workspace/config.json must not re-enable analysis.
+        boolean updateAll = !standaloneApply && configuration.updateAll();
+        boolean reportAvailable = !standaloneApply && configuration.reportSource() != null;
         PipelineRequest request = new PipelineRequest(configuration.workspaceId(),
                 Path.of(configuration.repository()), configuration.workspaceRoot(), configuration.pomsRoot(),
                 configuration.projects(), configuration.updateLevel(), mode,
-                configuration.overrideReview() || standaloneOverrideReview, reportAvailable, apply,
+                !standaloneApply && (configuration.overrideReview() || standaloneOverrideReview), reportAvailable, apply,
                 configuration.commit(), configuration.pushMode() != null, configuration.ignoreLocalChanges(),
                 configuration.proxyHost(), configuration.proxyPort(), configuration.proxyUsername(), configuration.proxyPassword(),
                 configuration.disabledStrategies(), configuration.skipLibraries(), configuration.cveOverrideUpdateLevel(),
@@ -148,6 +151,7 @@ public final class CliPipelineRunner {
         values.put("proxyUsername", configuration.proxyUsername());
         values.put("proxyPassword", mask(configuration.proxyPassword()));
         values.put("apply", configuration.apply());
+        values.put("repair", configuration.repair());
         values.put("disabledStrategies", configuration.disabledStrategies());
         values.put("updateSkipLibraries", configuration.skipLibraries());
         values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());

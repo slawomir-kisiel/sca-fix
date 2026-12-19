@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "repository": {},
+  "updateLevel": "MINOR",
+  "items": [ {
+    "project": {
+      "groupId": "scafixfixture.a2",
+      "artifactId": "app",
+      "version": "1.0.0",
+      "pomPath": "app/pom.xml"
+    },
+    "artifact": {
+      "groupId": "scafixfixture.a2",
+      "artifactId": "library"
+    },
+    "currentVersion": "1.0.0",
+    "targetVersion": "1.1.0",
+    "strategy": "REMOVE_VERSION",
+    "finding": {
+      "identifier": "CVE-2026-1002",
+      "source": "CANONICAL_REPORT",
+      "occurrencePathId": "scafixfixture.a2:app:1.0.0/0"
+    },
+    "status": "PLANNED",
+    "warnings": [],
+    "errors": [],
+    "details": {
+      "operation": "REMOVE",
+      "affectedLibraries": "scafixfixture.a2:library:1.0.0",
+      "sourceSection": "DEPENDENCIES",
+      "sourceCoordinates": "scafixfixture.a2:app",
+      "sourcePomPath": "app/pom.xml",
+      "versionExpression": "1.0.0",
+      "affectedCves": "CVE-2026-1002",
+      "occurrencePaths": "scafixfixture.a2:app:1.0.0/0",
+      "sourceOwnership": "ANALYZED_PROJECT",
+      "propertyOwnership": "UNKNOWN",
+      "targetElements": "/project/dependencies/dependency/version"
+    },
+    "errorMessage": null
+  } ],
+  "warnings": [],
+  "errors": [],
+  "status": "PLANNED"
+}

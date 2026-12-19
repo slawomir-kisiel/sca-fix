@@ -1,0 +1,39 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.b41",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "app/pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.b41",
+      "artifactId" : "library"
+    },
+    "currentVersion" : "1.0.0",
+    "targetVersion" : "1.1.0",
+    "strategy" : "REMOVE_PROPERTY",
+    "finding" : null,
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "propertyName" : "a.version",
+      "operation" : "REMOVE_PROPERTY",
+      "affectedLibraries" : "scafixfixture.b41:library:1.0.0",
+      "localPropertyValue" : "1.0.0",
+      "affectedDependencies" : "scafixfixture.b41:library",
+      "targetElements" : "/project/properties/a.version"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ {
+    "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
+    "message" : "projectId=scafixfixture.b41:app:1.0.0 property=a.version versionBefore=1.0.0 versionAfter=1.1.0 strategy=REMOVE_PROPERTY"
+  } ],
+  "errors" : [ ],
+  "status" : "PLANNED"
+}

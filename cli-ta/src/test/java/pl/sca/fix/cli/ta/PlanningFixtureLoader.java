@@ -56,6 +56,8 @@ final class PlanningFixtureLoader {
         Path expected = resolve(directory, text(definition, "expectedPlan", null), "expectedPlan", manifest, directory);
         Path report = resolve(directory, text(definition, "report", "report.json"), "report", manifest, directory);
         Path repository = resolve(directory, text(definition, "repository", "repository"), "repository", manifest, directory);
+        Path applyExpectedRepository = optionalDirectory(directory, definition.get("applyExpectedRepository"),
+                "applyExpectedRepository", manifest);
         List<String> projects = strings(definition.get("projects"), manifest);
         requireFile(configuration, "configuration", manifest);
         requireFile(expected, "expectedPlan", manifest);
@@ -65,7 +67,7 @@ final class PlanningFixtureLoader {
             throw new IOException("repository/pom.xml is missing: " + manifest);
         if (name.isBlank()) throw new IOException("case name must not be blank: " + manifest);
         return new FixtureCase(name, root.relativize(directory).toString().replace('\\', '/'), directory,
-                configuration, expected, report, repository, projects);
+                configuration, expected, report, repository, projects, applyExpectedRepository);
     }
 
     private static String text(JsonNode node, String key, String fallback) throws IOException {
@@ -107,10 +109,21 @@ final class PlanningFixtureLoader {
         if (!Files.isRegularFile(path)) throw new IOException("case.json '" + field + "' file is missing: " + manifest + " -> " + path);
     }
 
+    private static Path optionalDirectory(Path directory, JsonNode value, String field, Path manifest) throws IOException {
+        if (value == null || value.isNull()) return null;
+        if (!value.isTextual() || value.asText().isBlank())
+            throw new IOException("case.json '" + field + "' must be a non-blank string: " + manifest);
+        Path path = directory.resolve(value.asText()).normalize();
+        if (!path.startsWith(directory) || !Files.isDirectory(path))
+            throw new IOException("case.json '" + field + "' directory is missing or escapes fixture: " + manifest);
+        return path;
+    }
+
     private static List<String> segments(String path) {
         return List.of(path.split("/"));
     }
 
     record FixtureCase(String name, String relativePath, Path directory, Path configuration,
-                       Path expectedPlan, Path report, Path repository, List<String> projects) { }
+                       Path expectedPlan, Path report, Path repository, List<String> projects,
+                       Path applyExpectedRepository) { }
 }

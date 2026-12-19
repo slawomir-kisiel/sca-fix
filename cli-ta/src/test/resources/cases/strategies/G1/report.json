@@ -1,0 +1,39 @@
+{
+  "projectInfo": {
+    "name": "app",
+    "groupID": "scafixfixture.g1",
+    "artifactID": "app",
+    "version": "1.0.0",
+    "reportDate": "2026-01-01T00:00:00Z"
+  },
+  "scanInfo": { "engineVersion": "fixture" },
+  "dependencies": [
+    {
+      "fileName": "v1-1.0.1.jar",
+      "groupId": "scafixfixture.g1",
+      "artifactId": "v1",
+      "version": "1.0.1",
+      "vulnerabilities": [
+        { "name": "CVE-2026-G1-V1", "severity": "HIGH", "cvssv3": { "baseScore": 7.5 } }
+      ]
+    },
+    {
+      "fileName": "v2-2.0.0.jar",
+      "groupId": "scafixfixture.g1",
+      "artifactId": "v2",
+      "version": "2.0.0",
+      "vulnerabilities": [
+        { "name": "CVE-2026-G1-V2", "severity": "HIGH", "cvssv3": { "baseScore": 7.5 } }
+      ]
+    },
+    {
+      "fileName": "v3-3.0.0.jar",
+      "groupId": "scafixfixture.g1",
+      "artifactId": "v3",
+      "version": "3.0.0",
+      "vulnerabilities": [
+        { "name": "CVE-2026-G1-V3", "severity": "HIGH", "cvssv3": { "baseScore": 7.5 } }
+      ]
+    }
+  ]
+}

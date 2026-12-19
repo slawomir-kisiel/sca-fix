@@ -2,10 +2,9 @@ package pl.sca.fix.core.plan;
 
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
-import java.security.MessageDigest;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,6 +13,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,891 +21,1163 @@ import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.maven.EffectivePom;
 import pl.sca.fix.core.maven.EffectivePomParser;
 import pl.sca.fix.core.maven.MavenVersionComparator;
-import pl.sca.fix.core.maven.DependencyTreeNode;
 import pl.sca.fix.core.maven.VersionCacheDocument;
-import pl.sca.fix.core.maven.VersionRecommendation;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.port.MavenEffectivePomRequest;
 import pl.sca.fix.core.port.MavenPort;
-import pl.sca.fix.core.port.PortException;
-import pl.sca.fix.core.report.UpdateLevel;
 import pl.sca.fix.core.report.ProjectTree;
+import pl.sca.fix.core.report.UpdateLevel;
 
-/** Reviews CVE overrides and shadowed parent properties without changing the checkout permanently. */
+/**
+ * Reviews source POM declarations in a cumulative sandbox.
+ *
+ * <p>The effective POM is used for provenance and validation. Candidates are
+ * taken from source POMs, so only explicitly declared properties and
+ * dependency-management entries can be removed.</p>
+ */
 public final class PlanningOverrideReviewer {
     private static final Logger LOG = LoggerFactory.getLogger(PlanningOverrideReviewer.class);
-    private static final Pattern DEPENDENCY_MANAGEMENT = Pattern.compile(
-            "<dependencyManagement\\b[^>]*>.*?</dependencyManagement>", Pattern.DOTALL);
-    private static final Pattern DEPENDENCY = Pattern.compile(
-            "<dependency\\b[^>]*>.*?</dependency>", Pattern.DOTALL);
-    private static final Pattern GROUP = Pattern.compile("<groupId>\\s*([^<]+?)\\s*</groupId>");
-    private static final Pattern ARTIFACT = Pattern.compile("<artifactId>\\s*([^<]+?)\\s*</artifactId>");
-    private static final Pattern VERSION = Pattern.compile("<version>\\s*\\$\\{([^}]+)}\\s*</version>");
-    private static final Pattern VERSION_ELEMENT = Pattern.compile("<version>\\s*[^<]+?\\s*</version>");
 
     private final FileSystemPort files;
     private final MavenPort maven;
     private final EffectivePomParser parser;
-    private final PomSourceModelReader sourceReader;
-    private final Path probeDirectory;
+    private final PomSourceModelReader reader;
+    private final PomEditor editor;
+    private final Path probe;
+    private PlanningSourceTransaction activeTransaction;
 
-    public PlanningOverrideReviewer(FileSystemPort files, MavenPort maven, Path probeDirectory) {
-        this.files = Objects.requireNonNull(files, "files must not be null");
-        this.maven = Objects.requireNonNull(maven, "maven must not be null");
+    /** Creates a reviewer using the filesystem, Maven adapter and sandbox directory. */
+    public PlanningOverrideReviewer(FileSystemPort files, MavenPort maven, Path probe) {
+        this.files = Objects.requireNonNull(files);
+        this.maven = Objects.requireNonNull(maven);
+        this.probe = Objects.requireNonNull(probe);
         this.parser = new EffectivePomParser(files);
-        this.sourceReader = new PomSourceModelReader(files);
-        this.probeDirectory = Objects.requireNonNull(probeDirectory, "probeDirectory must not be null");
+        this.reader = new PomSourceModelReader(files, true);
+        this.editor = new PomEditor(files);
     }
 
-    public PlanningOverrideReviewResult review(List<PlanningProject> projects, Path repository, String commitSha,
-                                               UpdateLevel updateLevel) {
-        return review(projects, List.of(), Map.of(), repository, commitSha, updateLevel,
-                UpdateLevelPatternRules.empty());
+    /** Reviews overrides with default pattern and rejection rules. */
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> projects, Path repository, String commit, UpdateLevel level) {
+        return review(projects, List.of(), Map.of(), repository, commit, level,
+                UpdateLevelPatternRules.empty(), RejectPatternRules.empty());
     }
 
-    public PlanningOverrideReviewResult review(List<PlanningProject> projects, Path repository, String commitSha,
-                                               UpdateLevel updateLevel, UpdateLevelPatternRules patternRules) {
-        return review(projects, List.of(), Map.of(), repository, commitSha, updateLevel, patternRules);
+    /** Reviews overrides with caller-provided version pattern rules. */
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> projects, Path repository, String commit,
+            UpdateLevel level, UpdateLevelPatternRules patterns) {
+        return review(projects, List.of(), Map.of(), repository, commit, level,
+                patterns, RejectPatternRules.empty());
+    }
+
+    /** Reviews overrides using cached versions and project dependency trees. */
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            Path repository, String commit, UpdateLevel level) {
+        return review(projects, trees, versions, repository, commit, level,
+                UpdateLevelPatternRules.empty(), RejectPatternRules.empty());
+    }
+
+    /** Reviews overrides with cached versions and version pattern rules. */
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            Path repository, String commit, UpdateLevel level,
+            UpdateLevelPatternRules patterns) {
+        return review(projects, trees, versions, repository, commit, level,
+                patterns, RejectPatternRules.empty());
+    }
+
+    /** Reviews overrides with version and rejection filters. */
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            Path repository, String commit, UpdateLevel level,
+            UpdateLevelPatternRules patterns, RejectPatternRules rejects) {
+        return review(projects, trees, versions, repository, commit, level,
+                patterns, rejects, CustomUpdateLevelRules.empty());
+    }
+
+    /** Executes the complete cumulative override-review workflow. */
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> input, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            Path repository, String commit, UpdateLevel level,
+            UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules) {
+        return review(input, trees, versions, repository, commit, level, patterns, rejects, customRules, null);
     }
 
     /**
-     * Reviews overrides using the already analysed dependency trees and version
-     * candidates.  All direct dependencies leading to one overridden artifact
-     * are selected before the probe is run, so the effective POM is generated
-     * once for the combined temporary change.
+     * Executes review while retaining accepted source edits in the supplied
+     * transaction for the following planning stage. The caller owns the
+     * final commit or rollback of that transaction.
      */
-    public PlanningOverrideReviewResult review(List<PlanningProject> projects, List<ProjectTree> trees,
+    public PlanningOverrideReviewResult review(
+            List<PlanningProject> input, List<ProjectTree> trees,
             Map<String, List<VersionCacheDocument.VersionEntry>> versions,
-            Path repository, String commitSha, UpdateLevel updateLevel) {
-        return review(projects, trees, versions, repository, commitSha, updateLevel,
-                UpdateLevelPatternRules.empty());
-    }
-
-    public PlanningOverrideReviewResult review(List<PlanningProject> projects, List<ProjectTree> trees,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
-            Path repository, String commitSha, UpdateLevel updateLevel,
-            UpdateLevelPatternRules patternRules) {
-        return review(projects, trees, versions, repository, commitSha, updateLevel, patternRules,
-                RejectPatternRules.empty());
-    }
-
-    public PlanningOverrideReviewResult review(List<PlanningProject> projects, List<ProjectTree> trees,
-            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
-            Path repository, String commitSha, UpdateLevel updateLevel,
-            UpdateLevelPatternRules patternRules, RejectPatternRules rejectRules) {
-        LOG.info("Starting OverrideReview repository={} projects={}", repository,
-                projects == null ? 0 : projects.size());
+            Path repository, String commit, UpdateLevel level,
+            UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules, PlanningSourceTransaction transaction) {
+        List<PlanningProject> projects = selectProjects(input);
+        Map<String, PlanningProject> byId = indexProjects(projects);
+        Map<Path, EffectivePom> models = indexModels(projects);
+        Map<Path, String> backups = new LinkedHashMap<>();
+        List<StrategyDecision> decisions = new ArrayList<>();
         List<OverrideReviewEntry> entries = new ArrayList<>();
-        List<PlanItem> items = new ArrayList<>();
         List<PlanIssue> warnings = new ArrayList<>();
         List<PlanIssue> errors = new ArrayList<>();
-        for (PlanningProject project : projects == null ? List.<PlanningProject>of() : projects) {
-            if (!project.editable() || !files.exists(project.pomPath()) || files.isDirectory(project.pomPath())) continue;
-            for (ParentPropertyDeclaration declaration : parentPropertyDeclarations(project, repository)) {
-                try {
-                    ParentPropertyReview result = reviewParentProperty(project, declaration,
-                            repository, commitSha);
-                    entries.addAll(result.entries());
-                    items.addAll(result.items());
-                    warnings.addAll(result.warnings());
-                    errors.addAll(result.errors());
-                } catch (RuntimeException exception) {
-                    errors.add(new PlanIssue("OVERRIDE_REVIEW_FAILED",
-                            "projectId=" + project.projectId() + " property=" + declaration.propertyName()
-                                    + " message=" + exception.getMessage()));
-                }
+
+        PlanningSourceTransaction previousTransaction = activeTransaction;
+        activeTransaction = transaction;
+        try {
+            LOG.info("OverrideReview stage=REMOVE_VERSION projects={}", projects.size());
+            removeVersions(projects, repository, commit, models, versions, level, patterns,
+                    rejects, customRules, backups, decisions, entries, warnings);
+
+            LOG.info("OverrideReview stage=REMOVE_PROPERTY projects={}", projects.size());
+            removeProperties(projects, byId, repository, commit, models, versions, level,
+                    patterns, rejects, customRules, backups, decisions, entries, warnings);
+
+            LOG.info("OverrideReview stage=REMOVE_DEPENDENCY_MANAGEMENT projects={}", projects.size());
+            removeManagement(projects, byId, repository, commit, models, versions, level,
+                    patterns, rejects, customRules, backups, decisions, entries, warnings);
+        } catch (RuntimeException exception) {
+            errors.add(new PlanIssue("OVERRIDE_REVIEW_FAILED", safe(exception)));
+        } finally {
+            if (transaction == null) restore(backups, errors);
+            try {
+                files.deleteIfExists(probe);
+            } catch (RuntimeException ignored) {
+                // Cleanup must not hide the review result.
             }
-            for (OverrideDeclaration declaration : declarations(project.pomPath())) {
-                OverrideReviewEntry entry;
-                List<DirectUpdate> updates = directUpdates(project, trees, versions, declaration, updateLevel,
-                        patternRules, rejectRules);
-                updates = commonPropertyUpdates(updates, warnings, project, declaration);
-                try {
-                    ProbeResult probe = reviewOne(project, declaration, updates, commitSha);
-                    entry = probe.entry();
-                    updates = probe.updates();
-                } catch (RuntimeException exception) {
-                    PlanIssue issue = new PlanIssue("OVERRIDE_REVIEW_FAILED",
-                            "projectId=" + project.projectId() + " pomPath=" + project.pomPath()
-                                    + " library=" + declaration.groupId() + ":" + declaration.artifactId()
-                                    + " message=" + exception.getMessage());
-                    entry = declaration.entry(project, OverrideReviewStatus.INCONCLUSIVE, issue, null);
-                }
-                entries.add(entry);
-                for (DirectUpdate update : updates) {
-                    items.add(updateItem(project, declaration, update, repository, commitSha));
-                    warnings.add(new PlanIssue("OVERRIDE_DIRECT_UPDATE_AVAILABLE",
-                            "projectId=" + project.projectId() + " directDependency=" + update.key()
-                                    + " currentVersion=" + update.currentVersion()
-                                    + " recommendedVersion=" + update.targetVersion()
-                                    + " override=" + declaration.groupId() + ":" + declaration.artifactId()));
-                }
-                if (entry.issue() != null) {
-                    if (entry.status() == OverrideReviewStatus.INCONCLUSIVE) errors.add(entry.issue());
-                    else warnings.add(entry.issue());
-                }
-                if (entry.status() == OverrideReviewStatus.REDUNDANT) {
-                    String pomPath = repository.toAbsolutePath().normalize()
-                            .relativize(project.pomPath().toAbsolutePath().normalize()).toString().replace('\\', '/');
-                    String before = entry.resolvedVersionBefore();
-                    String after = entry.resolvedVersionAfter() == null ? before : entry.resolvedVersionAfter();
-                    items.add(new PlanItem(stableId(pomPath, declaration),
-                            new PlanProject(project.effectivePom().groupId(), project.effectivePom().artifactId(),
-                                    project.effectivePom().version(), pomPath),
-                            new PlanArtifact(declaration.groupId(), declaration.artifactId()), before, after,
-                            "REMOVE_CVE_OVERRIDE", null, project.effectivePom().metadata().hash(), commitSha,
-                            "PLANNED", List.of(), List.of(), Map.of(
-                                    "propertyName", declaration.propertyName(),
-                                    "forcedVersion", declaration.forcedVersion(),
-                                    "operation", "REMOVE_CVE_OVERRIDE")));
-                }
-            }
+            activeTransaction = previousTransaction;
         }
-        Map<String, PlanItem> uniqueItems = new java.util.LinkedHashMap<>();
-        items.forEach(item -> uniqueItems.putIfAbsent(item.itemId(), item));
-        items = new ArrayList<>(uniqueItems.values());
-        items.sort(Comparator.comparing(PlanItem::itemId));
-        LOG.info("Finished OverrideReview overrides={} redundant={} warnings={} errors={}", entries.size(),
-                items.size(), warnings.size(), errors.size());
-        List<StrategyDecision> decisions = items.stream().map(item -> decision(item, projects, repository)).toList();
-        return new PlanningOverrideReviewResult(entries, decisions,
-                List.copyOf(new LinkedHashSet<>(warnings)), List.copyOf(new LinkedHashSet<>(errors)));
+
+        Map<String, StrategyDecision> unique = new LinkedHashMap<>();
+        decisions.forEach(decision -> unique.putIfAbsent(decisionKey(decision), decision));
+        LOG.info("OverrideReview finished decisions={} warnings={} errors={}",
+                unique.size(), warnings.size(), errors.size());
+        return new PlanningOverrideReviewResult(
+                entries,
+                List.copyOf(unique.values()),
+                List.copyOf(new LinkedHashSet<>(warnings)),
+                List.copyOf(new LinkedHashSet<>(errors)));
     }
 
-    /**
-     * Returns only direct dependencies that lead through the analysed trees to
-     * an application-owned CVE override.  This set is used to populate the
-     * version cache before review; unrelated transitive and managed entries
-     * must not trigger repository lookups.
-     */
+    /** Returns dependency coordinates whose effective version comes from a property. */
     public Set<String> versionKeysForReview(List<PlanningProject> projects, List<ProjectTree> trees) {
-        LinkedHashSet<String> result = new LinkedHashSet<>();
+        Set<String> keys = new LinkedHashSet<>();
         for (PlanningProject project : projects == null ? List.<PlanningProject>of() : projects) {
-            if (!project.editable() || !files.exists(project.pomPath()) || files.isDirectory(project.pomPath())) continue;
-            for (OverrideDeclaration declaration : declarations(project.pomPath())) {
-                result.addAll(directDependencyKeys(project, trees, declaration));
-            }
+            project.effectivePom().dependencies().stream()
+                    .filter(dependency -> dependency.versionProperty() != null)
+                    .forEach(dependency -> keys.add(dependency.key()));
+            project.effectivePom().dependencyManagement().stream()
+                    .filter(dependency -> dependency.versionProperty() != null)
+                    .forEach(dependency -> keys.add(dependency.key()));
         }
-        return Set.copyOf(result);
+        return keys;
     }
 
-    private static StrategyDecision decision(PlanItem item, List<PlanningProject> projects, Path repository) {
-        PlanningStrategy strategy = PlanningStrategy.valueOf(item.strategy());
-        Path absolutePom = repository.resolve(item.project().pomPath()).toAbsolutePath().normalize();
-        PlanningProject target = (projects == null ? List.<PlanningProject>of() : projects).stream()
-                .filter(project -> project.pomPath().toAbsolutePath().normalize().equals(absolutePom))
-                .findFirst().orElseGet(() -> new PlanningProject(item.project().groupId() + ":"
-                        + item.project().artifactId(), absolutePom,
-                        new EffectivePom(new EffectivePom.Metadata(item.pomSha256() == null ? "unknown" : item.pomSha256(),
-                                Instant.EPOCH), item.project().groupId(), item.project().artifactId(),
-                                item.project().version(), null, List.of(), List.of(), List.of()), true));
-        String propertyName = item.details().get("propertyName");
-        if (strategy == PlanningStrategy.CVE_OVERRIDE || strategy == PlanningStrategy.REMOVE_CVE_OVERRIDE) {
-            propertyName = item.details().getOrDefault("propertyName",
-                    "cve-override." + item.artifact().artifactId() + ".version");
-        }
-        List<String> targetElements = switch (strategy) {
-            case DIRECT_DEPENDENCY -> List.of("/project/dependencies/dependency/version");
-            case DEPENDENCY_MANAGEMENT -> List.of("/project/dependencyManagement/dependencies/dependency/version");
-            case PROPERTY, PARENT_PROPERTY_OVERRIDE, REMOVE_PROPERTY ->
-                    List.of("/project/properties/" + propertyName);
-            case CVE_OVERRIDE, REMOVE_CVE_OVERRIDE -> List.of(
-                    "/project/dependencyManagement/dependencies/dependency",
-                    "/project/properties/" + propertyName);
-            case UPGRADE_PARENT -> List.of("/project/parent/version");
-            case UPGRADE_EXT_PARENT -> List.of("/project/parent/version");
-        };
-        List<String> libraries = item.details().containsKey("affectedDependencies")
-                ? java.util.Arrays.stream(item.details().get("affectedDependencies").split(","))
-                        .filter(value -> !value.isBlank()).map(value -> value + ":" + item.currentVersion()).toList()
-                : List.of(item.artifact().groupId() + ":" + item.artifact().artifactId() + ":" + item.currentVersion());
-        List<String> cves = item.details().containsKey("affectedCves")
-                ? java.util.Arrays.stream(item.details().get("affectedCves").split(","))
-                        .filter(value -> !value.isBlank()).toList() : List.of();
-        return new StrategyDecision(strategy, target, item.artifact(), item.currentVersion(), item.targetVersion(),
-                targetElements, propertyName, section(strategy, target.effectivePom(), item.artifact()),
-                libraries, cves, List.of(), item.details(), item.warnings());
+    /** Keeps editable existing projects and processes the deepest local projects first. */
+    private List<PlanningProject> selectProjects(List<PlanningProject> input) {
+        return (input == null ? List.<PlanningProject>of() : input).stream()
+                .filter(project -> project.editable() && exists(project.pomPath()))
+                .sorted(Comparator.comparingInt(this::localDepth).reversed()
+                        .thenComparing(project -> project.pomPath().toString()))
+                .toList();
     }
 
-    private static VersionSource.SourceSection section(PlanningStrategy strategy, EffectivePom pom,
-                                                       PlanArtifact artifact) {
-        return switch (strategy) {
-            case DIRECT_DEPENDENCY -> VersionSource.SourceSection.DEPENDENCIES;
-            case DEPENDENCY_MANAGEMENT, CVE_OVERRIDE, REMOVE_CVE_OVERRIDE ->
-                    VersionSource.SourceSection.DEPENDENCY_MANAGEMENT;
-            case UPGRADE_PARENT -> VersionSource.SourceSection.UNKNOWN;
-            case UPGRADE_EXT_PARENT -> VersionSource.SourceSection.UNKNOWN;
-            case PROPERTY, PARENT_PROPERTY_OVERRIDE, REMOVE_PROPERTY ->
-                    pom.dependencies().stream().anyMatch(item -> item.key().equals(artifact.groupId() + ":"
-                            + artifact.artifactId())) ? VersionSource.SourceSection.DEPENDENCIES
-                            : VersionSource.SourceSection.DEPENDENCY_MANAGEMENT;
-        };
-    }
-
-    private ProbeResult reviewOne(PlanningProject project, OverrideDeclaration declaration,
-                                  List<DirectUpdate> updates, String commitSha) {
-        String original = files.readText(project.pomPath(), StandardCharsets.UTF_8);
-        String before = resolvedVersion(project.effectivePom(), declaration);
-        Path backup = project.pomPath().resolveSibling(project.pomPath().getFileName() + ".scafix-override-" + UUID.randomUUID());
-        // Do not derive Maven output names from projectId. It may contain unresolved
-        // Maven expressions such as ${revision}; Maven expands those expressions
-        // while creating the file, so the path passed to the caller would no longer
-        // point to the generated output. Probe files are internal implementation
-        // details and therefore use an opaque, placeholder-free name.
-        String probeId = UUID.randomUUID().toString();
-        Path output = probeDirectory.resolve("effective-pom-" + probeId + ".xml");
-        boolean moved = false;
-        try {
-            LOG.info("Starting OverrideReview probe projectId={} library={}:{}", project.projectId(),
-                    declaration.groupId(), declaration.artifactId());
-            files.createDirectories(probeDirectory);
-            files.move(project.pomPath(), backup);
-            moved = true;
-            String probePom = declaration.removeFrom(original);
-            for (DirectUpdate update : updates) probePom = applyUpdate(probePom, update);
-            files.writeBytes(project.pomPath(), probePom.getBytes(StandardCharsets.UTF_8));
-            var effectiveResult = maven.generateEffectivePom(new MavenEffectivePomRequest(project.pomPath(), output));
-            if (!effectiveResult.successful()) throw new PortException(PortException.Kind.PROCESS_FAILED,
-                    "Maven failed to generate effective POM: " + effectiveResult.processResult().stderr());
-            EffectivePom afterPom = parser.parseModel(output,
-                    new EffectivePom.Metadata(files.sha256(backup), files.lastModified(backup)), project.effectivePom().pomChain());
-            String after = resolvedVersion(afterPom, declaration);
-            OverrideReviewStatus status = after == null ? OverrideReviewStatus.REVIEW_REQUIRED
-                    : MavenVersionComparator.compareVersions(after, before) >= 0
-                    ? OverrideReviewStatus.REDUNDANT : OverrideReviewStatus.KEEP;
-            String reason = status == OverrideReviewStatus.REDUNDANT ? "OVERRIDE_REDUNDANT" : "OVERRIDE_REQUIRED";
-            PlanIssue issue = new PlanIssue(reason, "projectId=" + project.projectId() + " library="
-                    + declaration.groupId() + ":" + declaration.artifactId() + " versionBefore=" + before
-                    + " versionAfter=" + after);
-            LOG.info("Finished OverrideReview probe projectId={} library={}:{} status={}", project.projectId(),
-                    declaration.groupId(), declaration.artifactId(), status);
-            return new ProbeResult(declaration.entry(project, status, issue, after), updates);
-        } catch (PortException exception) {
-            return new ProbeResult(declaration.entry(project, OverrideReviewStatus.INCONCLUSIVE,
-                    new PlanIssue("MAVEN_ANALYSIS_FAILED", "projectId=" + project.projectId()
-                            + " library=" + declaration.groupId() + ":" + declaration.artifactId()
-                            + " message=" + exception.getMessage()), null), updates);
-        } finally {
-            try {
-                files.deleteIfExists(project.pomPath());
-                if (moved) files.move(backup, project.pomPath());
-                files.deleteIfExists(output);
-            } catch (RuntimeException restoreFailure) {
-                throw new PortException(PortException.Kind.IO,
-                        "Unable to restore POM after OverrideReview: " + project.pomPath(), restoreFailure);
-            }
-        }
-    }
-
-    private List<DirectUpdate> directUpdates(PlanningProject project, List<ProjectTree> trees,
-                                             Map<String, List<VersionCacheDocument.VersionEntry>> versions,
-                                             OverrideDeclaration declaration, UpdateLevel updateLevel,
-                                             UpdateLevelPatternRules patternRules,
-                                             RejectPatternRules rejectRules) {
-        VersionUpdatePolicy updatePolicy = new DefaultVersionUpdatePolicy(updateLevel,
-                CustomUpdateLevelRules.empty(), patternRules, rejectRules);
-        ProjectTree tree = (trees == null ? List.<ProjectTree>of() : trees).stream()
-                .filter(item -> item.projectId().equals(project.projectId())).findFirst().orElse(null);
-        if (tree == null) return List.of();
-        Set<String> directKeys = directDependencyKeys(project, trees, declaration);
-        List<DirectUpdate> result = new ArrayList<>();
-        for (String key : directKeys) {
-            EffectivePom.Dependency dependency = project.effectivePom().dependencies().stream()
-                    .filter(item -> item.key().equals(key)).findFirst().orElseGet(() ->
-                            project.effectivePom().dependencyManagement().stream()
-                                    .filter(item -> item.key().equals(key)).findFirst().orElse(null));
-            if (dependency == null || dependency.version() == null) continue;
-            Source source = source(project.pomPath(), dependency.groupId(), dependency.artifactId());
-            if (source == null || source.propertyName() == null && source.literalVersion() == null) continue;
-            VersionRecommendation recommendation = updatePolicy.recommend(dependency.groupId(), dependency.artifactId(),
-                    dependency.version(), versions == null ? List.of() : versions.getOrDefault(key, List.of()));
-            if (recommendation.recommendedVersion() == null) continue;
-            result.add(new DirectUpdate(dependency.groupId(), dependency.artifactId(), dependency.version(),
-                    recommendation.recommendedVersion(), source.strategy(), source.propertyName(),
-                    recommendation.eligibleVersions(), source.scope(), source.type(), source.classifier()));
-        }
-        return result.stream().distinct().sorted(Comparator.comparing(DirectUpdate::key)).toList();
-    }
-
-    private static List<DirectUpdate> commonPropertyUpdates(List<DirectUpdate> updates, List<PlanIssue> warnings,
-            PlanningProject project, OverrideDeclaration declaration) {
-        Map<String, List<DirectUpdate>> groups = new java.util.LinkedHashMap<>();
-        for (DirectUpdate update : updates) {
-            String key = update.propertyName() == null ? "dependency:" + update.key()
-                    : "property:" + update.propertyName();
-            groups.computeIfAbsent(key, ignored -> new ArrayList<>()).add(update);
-        }
-        List<DirectUpdate> result = new ArrayList<>();
-        for (Map.Entry<String, List<DirectUpdate>> entry : groups.entrySet()) {
-            List<DirectUpdate> group = entry.getValue();
-            if (group.size() == 1 || group.get(0).propertyName() == null) {
-                result.addAll(group);
-                continue;
-            }
-            Set<String> common = new LinkedHashSet<>(group.get(0).eligibleVersions());
-            group.stream().skip(1).forEach(update -> common.retainAll(update.eligibleVersions()));
-            if (common.isEmpty()) {
-                warnings.add(new PlanIssue("OVERRIDE_SHARED_PROPERTY_NO_COMMON_VERSION",
-                        "projectId=" + project.projectId() + " property=" + group.get(0).propertyName()
-                                + " override=" + declaration.groupId() + ":" + declaration.artifactId()
-                                + " directDependencies=" + group.stream().map(DirectUpdate::key).sorted().toList()));
-                continue;
-            }
-            String target = common.stream().max(MavenVersionComparator::compareVersions).orElseThrow();
-            for (DirectUpdate update : group) result.add(update.withTarget(target));
-        }
-        return result.stream().distinct().sorted(Comparator.comparing(DirectUpdate::key)).toList();
-    }
-
-    private static Set<String> directDependencyKeys(PlanningProject project, List<ProjectTree> trees,
-                                                    OverrideDeclaration declaration) {
-        ProjectTree tree = (trees == null ? List.<ProjectTree>of() : trees).stream()
-                .filter(item -> item.projectId().equals(project.projectId())).findFirst().orElse(null);
-        if (tree == null || tree.tree().root() == null) return Set.of();
-        String target = declaration.groupId() + ":" + declaration.artifactId();
-        LinkedHashSet<String> directKeys = new LinkedHashSet<>();
-        for (DependencyTreeNode child : tree.tree().root().children()) {
-            String directKey = child.coordinate().groupId() + ":" + child.coordinate().artifactId();
-            if (!directKey.equals(target)) collectDirectDependencies(child, directKey, target, directKeys);
-        }
-        return directKeys;
-    }
-
-    private static void collectDirectDependencies(DependencyTreeNode node, String directKey, String target,
-                                                   LinkedHashSet<String> result) {
-        if (node.coordinate().groupId().concat(":").concat(node.coordinate().artifactId()).equals(target)) {
-            result.add(directKey);
-            return;
-        }
-        for (DependencyTreeNode child : node.children()) collectDirectDependencies(child, directKey, target, result);
-    }
-
-    private static String applyUpdate(String xml, DirectUpdate update) {
-        if (update.propertyName() != null) {
-            Matcher properties = Pattern.compile("<properties\\b[^>]*>(.*?)</properties>", Pattern.DOTALL).matcher(xml);
-            if (!properties.find()) return xml;
-            String body = properties.group(1);
-            Pattern property = Pattern.compile("(<" + Pattern.quote(update.propertyName())
-                    + "\\b[^>]*>\\s*)[^<]+?(\\s*</" + Pattern.quote(update.propertyName()) + "\\s*>)",
-                    Pattern.DOTALL);
-            Matcher match = property.matcher(body);
-            if (!match.find()) return xml;
-            String changedBody = body.substring(0, match.start()) + match.group(1) + update.targetVersion()
-                    + match.group(2) + body.substring(match.end());
-            return xml.substring(0, properties.start(1)) + changedBody + xml.substring(properties.end(1));
-        }
-        Pattern dependency = Pattern.compile("<dependency\\b[^>]*>.*?</dependency>", Pattern.DOTALL);
-        Matcher matcher = dependency.matcher(xml);
-        Matcher management = DEPENDENCY_MANAGEMENT.matcher(xml);
-        List<int[]> managementRanges = new ArrayList<>();
-        while (management.find()) managementRanges.add(new int[]{management.start(), management.end()});
-        while (matcher.find()) {
-            String block = matcher.group();
-            boolean insideManagement = managementRanges.stream().anyMatch(range -> matcher.start() >= range[0]
-                    && matcher.end() <= range[1]);
-            if (insideManagement != "DEPENDENCY_MANAGEMENT".equals(update.strategy())
-                    || !hasCoordinate(block, update.groupId(), update.artifactId())
-                    || !matchesOptional(block, "scope", update.scope())
-                    || !matchesOptional(block, "type", update.type())
-                    || !matchesOptional(block, "classifier", update.classifier())
-                    || !VERSION_ELEMENT.matcher(block).find()) continue;
-            String replacement = VERSION_ELEMENT.matcher(block).replaceFirst(Matcher.quoteReplacement("<version>"
-                    + update.targetVersion() + "</version>"));
-            return xml.substring(0, matcher.start()) + replacement + xml.substring(matcher.end());
-        }
-        return xml;
-    }
-
-    private static boolean matchesOptional(String block, String element, String expected) {
-        Matcher value = Pattern.compile("<" + element + "\\b[^>]*>\\s*([^<]+?)\\s*</" + element + "\\s*>")
-                .matcher(block);
-        String actual = value.find() ? value.group(1).trim() : null;
-        return Objects.equals(expected, actual);
-    }
-
-    private PlanItem updateItem(PlanningProject project, OverrideDeclaration declaration, DirectUpdate update,
-                                Path repository, String commitSha) {
-        String pomPath = repository.toAbsolutePath().normalize().relativize(
-                project.pomPath().toAbsolutePath().normalize()).toString().replace('\\', '/');
-        Map<String, String> details = new java.util.LinkedHashMap<>();
-        details.put("operation", "ADD_OR_UPDATE");
-        details.put("overrideProperty", declaration.propertyName());
-        if (update.propertyName() != null) details.put("propertyName", update.propertyName());
-        return new PlanItem(hash(pomPath + "|" + update.key() + "|" + update.targetVersion()).substring(0, 16),
-                new PlanProject(project.effectivePom().groupId(), project.effectivePom().artifactId(),
-                        project.effectivePom().version(), pomPath),
-                new PlanArtifact(update.groupId(), update.artifactId()), update.currentVersion(), update.targetVersion(),
-                update.strategy(), null, project.effectivePom().metadata().hash(), commitSha, "PLANNED", List.of(),
-                List.of(), details);
-    }
-
-    private PlanItem parentPropertyRemovalItem(ParentPropertyDeclaration declaration,
-                                               PropertySource source, String currentVersion, String targetVersion,
-                                               String pomSha256, Path repository, String commitSha) {
-        Path repositoryRoot = repository.toAbsolutePath().normalize();
-        Path absolutePom = source.pomPath().toAbsolutePath().normalize();
-        String pomPath = repositoryRoot.relativize(absolutePom).toString().replace('\\', '/');
-        EffectivePom.Dependency affected = declaration.dependencies().get(0);
-        Map<String, String> details = new java.util.LinkedHashMap<>();
-        details.put("propertyName", declaration.propertyName());
-        details.put("operation", "REMOVE");
-        details.put("localPropertyValue", source.localValue());
-        details.put("affectedDependencies", declaration.dependencies().stream()
-                .map(EffectivePom.Dependency::key).distinct().sorted()
-                .collect(java.util.stream.Collectors.joining(",")));
-        return new PlanItem(hash(pomPath + "|" + declaration.propertyName() + "|REMOVE_PROPERTY")
-                        .substring(0, 16),
-                new PlanProject(source.coordinates().groupId(), source.coordinates().artifactId(),
-                        source.coordinates().version(), pomPath),
-                new PlanArtifact(affected.groupId(), affected.artifactId()), currentVersion, targetVersion,
-                "REMOVE_PROPERTY", null, pomSha256, commitSha,
-                "PLANNED", List.of(), List.of(), details);
-    }
-
-    /**
-     * Tries removing matching local property declarations from the project down
-     * its editable parent chain. A successful removal remains active during the
-     * next probe, so each level is checked against the value inherited from the
-     * level immediately above it.
-     */
-    private ParentPropertyReview reviewParentProperty(PlanningProject project,
-                                                       ParentPropertyDeclaration declaration,
-                                                       Path repository, String commitSha) {
-        List<OverrideReviewEntry> entries = new ArrayList<>();
-        List<PlanItem> items = new ArrayList<>();
-        List<PlanIssue> warnings = new ArrayList<>();
-        List<PlanIssue> errors = new ArrayList<>();
-        Map<Path, Path> backups = new java.util.LinkedHashMap<>();
-        Map<Path, String> originalHashes = new java.util.HashMap<>();
-        List<Path> outputs = new ArrayList<>();
-        EffectivePom currentModel = project.effectivePom();
-        try {
-            files.createDirectories(probeDirectory);
-            for (PropertySource source : declaration.sources()) {
-                Map<String, String> beforeVersions = resolvedVersions(currentModel, declaration.dependencies());
-                if (beforeVersions.values().stream().anyMatch(Objects::isNull)) {
-                    recordPropertyReview(declaration, source, OverrideReviewStatus.INCONCLUSIVE,
-                            null, null, entries, warnings, errors);
-                    break;
-                }
-
-                String original = files.readText(source.pomPath(), StandardCharsets.UTF_8);
-                originalHashes.putIfAbsent(source.pomPath(), files.sha256(source.pomPath()));
-                String withoutProperty = removeLocalProperty(original, declaration.propertyName());
-                if (original.equals(withoutProperty)) {
-                    recordPropertyReview(declaration, source, OverrideReviewStatus.INCONCLUSIVE,
-                            firstVersion(beforeVersions), null, entries, warnings, errors);
-                    break;
-                }
-                if (!backups.containsKey(source.pomPath())) {
-                    Path backup = source.pomPath().resolveSibling(source.pomPath().getFileName()
-                            + ".scafix-property-" + UUID.randomUUID());
-                    files.move(source.pomPath(), backup);
-                    backups.put(source.pomPath(), backup);
-                }
-                files.writeBytes(source.pomPath(), withoutProperty.getBytes(StandardCharsets.UTF_8));
-
-                Path output = probeDirectory.resolve("effective-pom-property-" + UUID.randomUUID() + ".xml");
-                outputs.add(output);
-                EffectivePom effectiveAfter;
-                try {
-                    var effectiveResult = maven.generateEffectivePom(
-                            new MavenEffectivePomRequest(project.pomPath(), output));
-                    if (!effectiveResult.successful()) throw new PortException(PortException.Kind.PROCESS_FAILED,
-                            "Maven failed to generate effective POM: " + effectiveResult.processResult().stderr());
-                    effectiveAfter = parser.parseModel(output, project.effectivePom().metadata(),
-                            project.effectivePom().pomChain());
-                } catch (PortException exception) {
-                    if (exception.kind() != PortException.Kind.PROCESS_FAILED) throw exception;
-                    recordUnresolvedParentProperty(declaration, source, firstVersion(beforeVersions),
-                            exception.kind().name(), entries, warnings);
-                    break;
-                }
-                Map<String, String> afterVersions = resolvedVersions(effectiveAfter, declaration.dependencies());
-                if (afterVersions.values().stream().anyMatch(Objects::isNull)) {
-                    recordPropertyReview(declaration, source, OverrideReviewStatus.INCONCLUSIVE,
-                            firstVersion(beforeVersions), firstVersion(afterVersions), entries, warnings, errors);
-                    break;
-                }
-
-                boolean downgrade = beforeVersions.entrySet().stream().anyMatch(entry ->
-                        MavenVersionComparator.compareVersions(afterVersions.get(entry.getKey()), entry.getValue()) < 0);
-                if (downgrade) {
-                    recordPropertyReview(declaration, source, OverrideReviewStatus.KEEP,
-                            firstVersion(beforeVersions), firstVersion(afterVersions), entries, warnings, errors);
-                    break;
-                }
-
-                String currentVersion = firstVersion(beforeVersions);
-                String targetVersion = firstVersion(afterVersions);
-                items.add(parentPropertyRemovalItem(declaration, source, currentVersion,
-                        targetVersion, originalHashes.get(source.pomPath()), repository, commitSha));
-                recordPropertyReview(declaration, source, OverrideReviewStatus.REDUNDANT,
-                        currentVersion, targetVersion, entries, warnings, errors);
-                currentModel = effectiveAfter;
-            }
-        } catch (PortException exception) {
-            errors.add(new PlanIssue("PARENT_PROPERTY_REVIEW_FAILED",
-                    "projectId=" + project.projectId() + " property=" + declaration.propertyName()
-                            + " message=" + exception.getMessage()));
-        } finally {
-            try {
-                List<Map.Entry<Path, Path>> moved = new ArrayList<>(backups.entrySet());
-                java.util.Collections.reverse(moved);
-                for (Map.Entry<Path, Path> backup : moved) {
-                    files.deleteIfExists(backup.getKey());
-                    files.move(backup.getValue(), backup.getKey());
-                }
-                outputs.forEach(files::deleteIfExists);
-            } catch (RuntimeException restoreFailure) {
-                throw new PortException(PortException.Kind.IO,
-                        "Unable to restore POM after parent property review: " + project.pomPath(), restoreFailure);
-            }
-        }
-        return new ParentPropertyReview(entries, items, warnings, errors);
-    }
-
-    private static Map<String, String> resolvedVersions(EffectivePom pom,
-                                                        List<EffectivePom.Dependency> dependencies) {
-        Map<String, String> result = new java.util.LinkedHashMap<>();
-        dependencies.stream().map(EffectivePom.Dependency::key).distinct().sorted()
-                .forEach(key -> result.put(key, resolvedVersion(pom, key)));
+    /** Builds a project index keyed by groupId and artifactId. */
+    private Map<String, PlanningProject> indexProjects(List<PlanningProject> projects) {
+        Map<String, PlanningProject> result = new LinkedHashMap<>();
+        projects.forEach(project -> result.put(coords(project.effectivePom()), project));
         return result;
     }
 
-    private static String firstVersion(Map<String, String> versions) {
-        return versions.values().stream().filter(Objects::nonNull).findFirst().orElse(null);
+    /** Builds the mutable effective-POM model used during cumulative probing. */
+    private Map<Path, EffectivePom> indexModels(List<PlanningProject> projects) {
+        Map<Path, EffectivePom> result = new LinkedHashMap<>();
+        projects.forEach(project -> result.put(norm(project.pomPath()), project.effectivePom()));
+        return result;
     }
 
-    private static void recordPropertyReview(ParentPropertyDeclaration declaration,
-                                            PropertySource source, OverrideReviewStatus status,
-                                            String before, String after, List<OverrideReviewEntry> entries,
-                                            List<PlanIssue> warnings, List<PlanIssue> errors) {
-        EffectivePom.Dependency affected = declaration.dependencies().get(0);
-        String ownerId = source.coordinates().groupId() + ":" + source.coordinates().artifactId()
-                + ":" + source.coordinates().version();
-        String reason = status == OverrideReviewStatus.INCONCLUSIVE ? "PARENT_PROPERTY_VALUE_UNRESOLVED"
-                : status == OverrideReviewStatus.REDUNDANT ? "PARENT_PROPERTY_OVERRIDE_REDUNDANT"
-                : "PARENT_PROPERTY_OVERRIDE_NEWER";
-        PlanIssue issue = new PlanIssue(reason, "projectId=" + ownerId + " property="
-                + declaration.propertyName() + " versionBefore=" + before + " versionAfter=" + after
-                + (status == OverrideReviewStatus.REDUNDANT ? " strategy=REMOVE_PROPERTY" : ""));
-        entries.add(new OverrideReviewEntry(ownerId, source.pomPath().toString(), affected.groupId(),
-                affected.artifactId(), declaration.propertyName(), before, before, after, status, issue,
-                declaration.dependencies().stream().map(EffectivePom.Dependency::key).toList()));
-        if (status == OverrideReviewStatus.INCONCLUSIVE) errors.add(issue);
-        else warnings.add(issue);
-    }
-
-    private static void recordUnresolvedParentProperty(ParentPropertyDeclaration declaration,
-            PropertySource source, String before, String cause, List<OverrideReviewEntry> entries,
+    /** Finds removable explicit dependency versions and validates each removal in Maven. */
+    private void removeVersions(
+            List<PlanningProject> projects, Path repository, String commit,
+            Map<Path, EffectivePom> models,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel level, UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules, Map<Path, String> backups,
+            List<StrategyDecision> decisions, List<OverrideReviewEntry> entries,
             List<PlanIssue> warnings) {
-        EffectivePom.Dependency affected = declaration.dependencies().get(0);
-        String ownerId = source.coordinates().groupId() + ":" + source.coordinates().artifactId()
-                + ":" + source.coordinates().version();
-        String message = "projectId=" + ownerId + " property=" + declaration.propertyName()
-                + " sourcePom=" + source.pomPath()
-                + " could not resolve effective POM after temporary property removal; property is kept"
-                + (cause == null || cause.isBlank() ? "" : " failureKind=" + cause);
-        PlanIssue issue = new PlanIssue("PARENT_PROPERTY_VALUE_UNRESOLVED", message);
-        entries.add(new OverrideReviewEntry(ownerId, source.pomPath().toString(), affected.groupId(),
-                affected.artifactId(), declaration.propertyName(), before, before, null,
-                OverrideReviewStatus.INCONCLUSIVE, issue,
-                declaration.dependencies().stream().map(EffectivePom.Dependency::key).toList()));
-        warnings.add(issue);
-    }
+        for (PlanningProject project : projects) {
+            EffectivePom model = models.get(norm(project.pomPath()));
+            for (PomSourceModelReader.DependencyDefinition declaration
+                    : reader.read(project.pomPath()).dependencies()) {
+                if (declaration.section() != VersionSource.SourceSection.DEPENDENCIES
+                        || blank(declaration.version())) {
+                    continue;
+                }
 
-    private static String removeLocalProperty(String xml, String propertyName) {
-        Matcher section = Pattern.compile("<properties\\b[^>]*>(.*?)</properties>", Pattern.DOTALL).matcher(xml);
-        if (!section.find()) return xml;
-        String body = section.group(1);
-        Pattern property = Pattern.compile("(<" + Pattern.quote(propertyName)
-                + "\\b[^>]*>\\s*)[^<]*(\\s*</" + Pattern.quote(propertyName) + "\\s*>)", Pattern.DOTALL);
-        Matcher match = property.matcher(body);
-        if (!match.find()) return xml;
-        String updatedBody = match.replaceFirst("");
-        return xml.substring(0, section.start(1)) + updatedBody + xml.substring(section.end(1));
-    }
+                EffectivePom.Dependency dependency = find(model.dependencies(), declaration);
+                EffectivePom.Dependency management = find(model.dependencyManagement(), declaration);
+                if (dependency == null || management == null
+                        || !validate(declaration.groupId(), declaration.artifactId(),
+                        dependency.version(), management.version(), versions, level,
+                        patterns, rejects, customRules, true).allowed()) {
+                    continue;
+                }
 
-    private Source source(Path pom, String groupId, String artifactId) {
-        try {
-            String xml = files.readText(pom, StandardCharsets.UTF_8);
-            String withoutManagement = DEPENDENCY_MANAGEMENT.matcher(xml).replaceAll("");
-            Source direct = sourceIn(withoutManagement, groupId, artifactId, "DIRECT_DEPENDENCY");
-            if (direct != null) return direct;
-            Matcher management = DEPENDENCY_MANAGEMENT.matcher(xml);
-            while (management.find()) {
-                Source managed = sourceIn(management.group(), groupId, artifactId, "DEPENDENCY_MANAGEMENT");
-                if (managed != null) return managed;
+                String changed;
+                try {
+                    changed = editor.prepare(newRequest(project.pomPath(), "REMOVE_VERSION",
+                            declaration.groupId(), declaration.artifactId(),
+                            declaration.version(), null, requestDetails(declaration, Map.of())))
+                            .changedContent();
+                } catch (RuntimeException exception) {
+                    warnings.add(issue("REMOVE_VERSION_FAILED", project, declaration.key(), exception));
+                    continue;
+                }
+
+                if (!probe(project, changed, project.pomPath(), "REMOVE_VERSION", backups,
+                        models, management.version(), declaration.key(), warnings)) {
+                    continue;
+                }
+                decisions.add(decision(PlanningStrategy.REMOVE_VERSION, project,
+                        declaration.groupId(), declaration.artifactId(), declaration.version(),
+                        management.version(), null, null, rel(repository, project.pomPath()), commit));
+                entries.add(entry(project, declaration, declaration.version(),
+                        management.version(), "REMOVE_VERSION"));
             }
-            return null;
-        } catch (Exception exception) {
-            return null;
         }
     }
 
-    private static Source sourceIn(String xml, String groupId, String artifactId, String strategy) {
-        Matcher dependency = DEPENDENCY.matcher(xml);
-        while (dependency.find()) {
-            String block = dependency.group();
-            if (!hasCoordinate(block, groupId, artifactId)) continue;
-            Matcher property = VERSION.matcher(block);
-            if (property.find()) {
-                String name = property.group(1).trim();
-                return name.startsWith("cve-override.") ? null : new Source("PROPERTY", name, null,
-                        optionalValue(block, "scope"), optionalValue(block, "type"), optionalValue(block, "classifier"));
+    /** Groups property usages and evaluates each explicitly declared property once. */
+    private void removeProperties(
+            List<PlanningProject> projects, Map<String, PlanningProject> byId,
+            Path repository, String commit, Map<Path, EffectivePom> models,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel level, UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules, Map<Path, String> backups,
+            List<StrategyDecision> decisions, List<OverrideReviewEntry> entries,
+            List<PlanIssue> warnings) {
+        Map<String, List<Usage>> usages = new LinkedHashMap<>();
+        for (PlanningProject project : projects) {
+            EffectivePom model = models.get(norm(project.pomPath()));
+            collectUsages(project, reader.read(project.pomPath()).dependencies(), model, byId, usages);
+        }
+        for (List<Usage> propertyUsages : usages.values()) {
+            reviewProperty(propertyUsages, byId, repository, commit, models, versions, level,
+                    patterns, rejects, customRules, backups, decisions, entries, warnings);
+        }
+    }
+
+    /** Probes removal of one property and verifies every dependency using that property. */
+    private void reviewProperty(
+            List<Usage> usages, Map<String, PlanningProject> byId, Path repository, String commit,
+            Map<Path, EffectivePom> models,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel level, UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules, Map<Path, String> backups,
+            List<StrategyDecision> decisions, List<OverrideReviewEntry> entries,
+            List<PlanIssue> warnings) {
+        Usage first = usages.get(0);
+        PlanningProject owner = projectByPath(byId, first.owner());
+        if (owner == null) {
+            return;
+        }
+
+        PomSourceModelReader.Model source = reader.read(first.owner());
+        PomSourceModelReader.PropertyDefinition property = source.properties().get(first.property());
+        if (property == null) {
+            return;
+        }
+
+        if (!hasMatchingInheritedPropertySource(first, usages, byId, models, repository)) {
+            return;
+        }
+
+        String beforeProbe = read(first.owner());
+        String changed = removeProperty(beforeProbe, first.property());
+        if (changed.equals(beforeProbe)) {
+            return;
+        }
+
+        EffectivePom previous = models.get(norm(first.owner()));
+        if (!probe(owner, changed, first.owner(), "REMOVE_PROPERTY", backups, models,
+                null, first.artifact(), warnings)) {
+            return;
+        }
+
+        Map<String, String> inheritedVersions = new LinkedHashMap<>();
+        List<UsageFailure> failures = new ArrayList<>();
+        for (Usage usage : usages) {
+            String inherited = effectiveVersion(models.get(norm(first.owner())), usage.artifact());
+            if (inherited != null) {
+                inheritedVersions.put(usage.artifact(), inherited);
             }
-            Matcher literal = VERSION_ELEMENT.matcher(block);
-            if (literal.find()) {
-                String value = literal.group().replaceFirst("^<version>\\s*", "")
-                        .replaceFirst("\\s*</version>$", "").trim();
-                return value.isBlank() ? null : new Source(strategy, null, value,
-                        optionalValue(block, "scope"), optionalValue(block, "type"), optionalValue(block, "classifier"));
+            String[] coordinates = usage.artifact().split(":", 2);
+            VersionPolicyValidation validation = inherited == null
+                    ? VersionPolicyValidation.rejected("INHERITED_VERSION_NOT_FOUND", null,
+                            customRules.resolve(coordinates[0], coordinates[1], level))
+                    : validate(coordinates[0], coordinates[1], usage.current(), inherited,
+                            versions, level, patterns, rejects, customRules);
+            if (!validation.allowed()) {
+                failures.add(new UsageFailure(usage, inherited, validation));
+            }
+        }
+        if (!failures.isEmpty()) {
+            models.put(norm(first.owner()), previous);
+            restoreProbeState(first.owner(), beforeProbe, warnings);
+            return;
+        }
+
+        String[] coordinates = first.artifact().split(":", 2);
+        String inherited = inheritedVersions.get(first.artifact());
+        StrategyDecision propertyDecision = decision(PlanningStrategy.REMOVE_PROPERTY, owner, coordinates[0],
+                coordinates[1], property.value(), inherited, first.property(),
+                null, rel(repository, first.owner()), commit);
+        List<String> affectedLibraries = usages.stream()
+                .map(usage -> usage.artifact() + ":" + usage.current())
+                .distinct().toList();
+        Map<String, String> details = new LinkedHashMap<>(propertyDecision.details());
+        details.put("affectedLibraries", String.join(",", affectedLibraries));
+        details.put("affectedDependencies", usages.stream().map(Usage::artifact)
+                .distinct().sorted().reduce((left, right) -> left + "," + right).orElse(""));
+        decisions.add(new StrategyDecision(propertyDecision.strategy(), propertyDecision.targetProject(),
+                propertyDecision.artifact(), propertyDecision.currentVersion(),
+                propertyDecision.targetVersion(), propertyDecision.targetElements(),
+                propertyDecision.propertyName(), propertyDecision.sourceSection(), affectedLibraries,
+                propertyDecision.affectedCves(), propertyDecision.occurrences(), details,
+                propertyDecision.warnings()));
+        warnings.add(new PlanIssue("PARENT_PROPERTY_OVERRIDE_REDUNDANT",
+                "projectId=" + owner.projectId()
+                        + " property=" + first.property()
+                        + " versionBefore=" + property.value()
+                        + " versionAfter=" + inherited
+                        + " strategy=REMOVE_PROPERTY"));
+        entries.add(new OverrideReviewEntry(owner.projectId(), first.owner().toString(),
+                coordinates[0], coordinates[1], first.property(), property.value(), property.value(),
+                inherited, OverrideReviewStatus.REDUNDANT,
+                new PlanIssue("PROPERTY_REDUNDANT", "property=" + first.property()),
+                usages.stream().map(Usage::artifact).toList()));
+    }
+
+    /**
+     * Checks whether the direct parent can actually provide the property for
+     * at least one local usage. The owner itself must have a direct parent;
+     * therefore a property declared by a root project is never treated as a
+     * removable override merely because it appears in a descendant's
+     * effective model. Higher ancestors are considered only as the source of
+     * the direct parent's inherited property, not as independent removal
+     * targets.
+     */
+    private boolean hasMatchingInheritedPropertySource(
+            Usage first, List<Usage> usages, Map<String, PlanningProject> byId,
+            Map<Path, EffectivePom> models, Path repository) {
+        EffectivePom ownerModel = models.get(norm(first.owner()));
+        if (ownerModel == null || ownerModel.pomChain().isEmpty()) {
+            return false;
+        }
+
+        List<EffectivePom.PomSource> chain = ownerModel.pomChain();
+        EffectivePom.PomSource source;
+        if (ownerModel.parent() == null) {
+            // Some callers provide the parent only through the serialized chain.
+            // The first source after the owner is still the direct parent; do
+            // not inspect any later ancestor as an independent source.
+            source = chain.stream()
+                    .filter(candidate -> !sameCoordinates(candidate, ownerModel))
+                    .findFirst().orElse(null);
+        } else {
+            source = chain.stream()
+                    .filter(candidate -> candidate.groupId().equals(ownerModel.parent().groupId())
+                            && candidate.artifactId().equals(ownerModel.parent().artifactId()))
+                    .findFirst().orElse(null);
+        }
+        if (source == null) {
+            return false;
+        }
+
+        Path sourcePath = sourcePath(repository, source);
+        if (sourcePath == null || sourcePath.equals(norm(first.owner()))) {
+            return false;
+        }
+
+        PomSourceModelReader.Model sourceModel = readSourceModel(sourcePath);
+        int sourceIndex = chain.indexOf(source);
+        if (sourceModel == null || !propertyAvailableFrom(sourceModel, chain, sourceIndex + 1,
+                first.property(), repository)) {
+            return false;
+        }
+
+        PlanningProject selected = projectByPath(byId, sourcePath);
+        EffectivePom effectiveSource = selected == null
+                ? null : models.get(norm(selected.pomPath()));
+        for (Usage usage : usages) {
+            if (matchesInheritedUsage(effectiveSource, sourceModel, usage.artifact(),
+                    first.property())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Compares a serialized chain source with the effective-POM owner. */
+    private static boolean sameCoordinates(EffectivePom.PomSource source, EffectivePom model) {
+        return source.groupId().equals(model.groupId())
+                && source.artifactId().equals(model.artifactId());
+    }
+
+    /** Returns true when the property is declared by this source or inherited by it. */
+    private boolean propertyAvailableFrom(PomSourceModelReader.Model source,
+            List<EffectivePom.PomSource> chain, int nextIndex, String property,
+            Path repository) {
+        if (source.properties().containsKey(property)) {
+            return true;
+        }
+        for (int index = nextIndex; index < chain.size(); index++) {
+            Path ancestor = sourcePath(repository, chain.get(index));
+            if (ancestor != null && !ancestor.equals(norm(source.pomPath()))) {
+                PomSourceModelReader.Model ancestorModel = readSourceModel(ancestor);
+                if (ancestorModel != null && ancestorModel.properties().containsKey(property)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** Checks a matching dependency/property use in effective or source data. */
+    private static boolean matchesInheritedUsage(EffectivePom effectiveSource,
+            PomSourceModelReader.Model sourceModel, String artifact, String property) {
+        if (effectiveSource != null) {
+            boolean inheritedPropertyPresent = effectiveSource.properties().containsKey(property);
+            boolean effectiveMatch = Stream.concat(effectiveSource.dependencies().stream(),
+                    effectiveSource.dependencyManagement().stream())
+                    .anyMatch(dependency -> dependency.key().equals(artifact)
+                            && (property.equals(dependency.versionProperty())
+                            // Maven resolves inherited expressions in effective-pom. In that
+                            // representation versionProperty is unavailable, but the property
+                            // and the matching dependency still prove the inherited use.
+                            || inheritedPropertyPresent));
+            if (effectiveMatch) {
+                return true;
+            }
+        }
+        return sourceModel.dependencies().stream()
+                .anyMatch(dependency -> dependency.key().equals(artifact)
+                        && ("${" + property + "}").equals(dependency.version()));
+    }
+
+    /** Reads a source POM if it is available in the local checkout/cache. */
+    private PomSourceModelReader.Model readSourceModel(Path path) {
+        return exists(path) ? reader.read(path) : null;
+    }
+
+    /** Finds redundant source dependency-management declarations and probes their removal. */
+    private void removeManagement(
+            List<PlanningProject> projects, Map<String, PlanningProject> byId,
+            Path repository, String commit, Map<Path, EffectivePom> models,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel level, UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules, Map<Path, String> backups,
+            List<StrategyDecision> decisions, List<OverrideReviewEntry> entries,
+            List<PlanIssue> warnings) {
+        for (PlanningProject project : projects) {
+            Path pom = norm(project.pomPath());
+            EffectivePom model = models.get(pom);
+            for (PomSourceModelReader.DependencyDefinition declaration
+                    : reader.read(pom).dependencies()) {
+                if (declaration.section() != VersionSource.SourceSection.DEPENDENCY_MANAGEMENT) {
+                    continue;
+                }
+                EffectivePom.Dependency local = find(model.dependencyManagement(), declaration.key());
+                EffectivePom.Dependency inherited = inheritedManagement(project, declaration, byId,
+                        repository);
+                if (local == null || inherited == null || !same(local, inherited)
+                        || !validate(declaration.groupId(), declaration.artifactId(), local.version(),
+                        inherited.version(), versions, level, patterns, rejects, customRules,
+                        true).allowed()) {
+                    continue;
+                }
+
+                String original = read(pom);
+                String changed;
+                try {
+                    changed = editor.prepare(newRequest(pom, "REMOVE_DEPENDENCY_MANAGEMENT",
+                            declaration.groupId(), declaration.artifactId(), local.version(), null,
+                            requestDetails(declaration,
+                                    Map.of("versionExpression", declaration.version()))))
+                            .changedContent();
+                } catch (RuntimeException exception) {
+                    warnings.add(issue("REMOVE_DEPENDENCY_MANAGEMENT_FAILED", project,
+                            declaration.key(), exception));
+                    continue;
+                }
+                if (changed.equals(original) || !probe(project, changed, pom,
+                        "REMOVE_DEPENDENCY_MANAGEMENT", backups, models, inherited.version(),
+                        declaration.key(), warnings)) {
+                    continue;
+                }
+                decisions.add(decision(PlanningStrategy.REMOVE_DEPENDENCY_MANAGEMENT, project,
+                        declaration.groupId(), declaration.artifactId(), local.version(),
+                        inherited.version(), propertyName(declaration.version()),
+                        sourceCoordinatesForManagement(project, declaration, byId, repository),
+                        rel(repository, pom), commit));
+                entries.add(entry(project, declaration, local.version(), inherited.version(),
+                        "REMOVE_DEPENDENCY_MANAGEMENT"));
+            }
+        }
+    }
+
+    /** Adds property-backed dependencies to the property usage index. */
+    private void collectUsages(PlanningProject project,
+            List<PomSourceModelReader.DependencyDefinition> declarations,
+            EffectivePom model, Map<String, PlanningProject> byId,
+            Map<String, List<Usage>> result) {
+        for (PomSourceModelReader.DependencyDefinition declaration : declarations) {
+            List<EffectivePom.Dependency> section = declaration.section()
+                    == VersionSource.SourceSection.DEPENDENCIES
+                    ? model.dependencies()
+                    : model.dependencyManagement();
+            EffectivePom.Dependency dependency = find(section, declaration);
+            if (dependency == null) {
+                continue;
+            }
+            String property = propertyName(declaration.version());
+            if (property == null) {
+                // Kept for reduced/cached EffectivePom fixtures that already
+                // carry the property name although the source declaration
+                // omits its inherited <version> element.
+                property = dependency.versionProperty();
+            }
+            if (property == null) {
+                continue;
+            }
+            EffectivePom.Property effectiveProperty = model.properties().get(property);
+            Path owner = effectiveProperty == null
+                    ? null : owner(effectiveProperty.location(), project, byId);
+            if (owner == null) {
+                continue;
+            }
+            result.computeIfAbsent(owner + "|" + property, ignored -> new ArrayList<>())
+                    .add(new Usage(owner, property, dependency.key(), dependency.version(), project));
+        }
+    }
+
+    /** Extracts a Maven property name from an exact {@code ${property}} expression. */
+    private static String propertyName(String version) {
+        if (version == null) {
+            return null;
+        }
+        Matcher matcher = Pattern.compile("^\\$\\{([^}]+)}$").matcher(version.trim());
+        return matcher.matches() ? matcher.group(1).trim() : null;
+    }
+
+    /** Resolves the local source POM responsible for a version property. */
+    private Path owner(EffectivePom.VersionLocation location, PlanningProject project,
+            Map<String, PlanningProject> byId) {
+        String locationCoordinates = coords(location == null ? null : location.artifact());
+        if (locationCoordinates != null && byId.containsKey(locationCoordinates)) {
+            return norm(byId.get(locationCoordinates).pomPath());
+        }
+        if (location == null || locationCoordinates == null
+                || locationCoordinates.equals(coords(project.effectivePom()))) {
+            return norm(project.pomPath());
+        }
+        return null;
+    }
+
+    /** Finds matching dependency management inherited from a selected local parent. */
+    private EffectivePom.Dependency inheritedManagement(PlanningProject project,
+            PomSourceModelReader.DependencyDefinition declaration,
+            Map<String, PlanningProject> byId, Path repository) {
+        Path current = norm(project.pomPath());
+        for (EffectivePom.PomSource source : project.effectivePom().pomChain()) {
+            Path path = sourcePath(repository, source);
+            if (path == null || path.equals(current)) {
+                continue;
+            }
+            PlanningProject parent = byId.values().stream()
+                    .filter(candidate -> norm(candidate.pomPath()).equals(path))
+                    .findFirst().orElse(null);
+            if (parent != null) {
+                EffectivePom.Dependency dependency = find(parent.effectivePom().dependencyManagement(),
+                        declaration);
+                if (dependency != null) {
+                    return dependency;
+                }
+                continue;
+            }
+
+            if (exists(path)) {
+                PomSourceModelReader.Model external = reader.read(path);
+                EffectivePom.Dependency externalDependency = external.dependencies().stream()
+                        .filter(candidate -> candidate.section()
+                                == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT)
+                        .filter(candidate -> candidate.key().equals(declaration.key()))
+                        .map(candidate -> new EffectivePom.Dependency(
+                                candidate.groupId(), candidate.artifactId(), candidate.version(),
+                                candidate.scope(), candidate.type(), candidate.classifier(), null,
+                                propertyName(candidate.version()), candidate.optional(),
+                                candidate.exclusions().stream().map(value -> {
+                                    String[] parts = value.split(":", 2);
+                                    return new EffectivePom.Exclusion(parts[0], parts[1]);
+                                }).toList()))
+                        .map(dependency -> resolveExternalVersion(dependency, external))
+                        .findFirst().orElse(null);
+                if (externalDependency != null) {
+                    return externalDependency;
+                }
+            }
+        }
+
+        PomSourceModelReader.Model bom = importedBomModel(project, repository);
+        if (bom != null) {
+            EffectivePom.Dependency bomDependency = bom.dependencies().stream()
+                    .filter(candidate -> candidate.section()
+                            == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT)
+                    .filter(candidate -> candidate.key().equals(declaration.key()))
+                    .map(candidate -> new EffectivePom.Dependency(
+                            candidate.groupId(), candidate.artifactId(), candidate.version(),
+                            candidate.scope(), candidate.type(), candidate.classifier(), null,
+                            propertyName(candidate.version()), candidate.optional(),
+                            candidate.exclusions().stream().map(value -> {
+                                String[] parts = value.split(":", 2);
+                                return new EffectivePom.Exclusion(parts[0], parts[1]);
+                            }).toList()))
+                    .map(dependency -> resolveExternalVersion(dependency, bom))
+                    .findFirst().orElse(null);
+            if (bomDependency != null) {
+                return bomDependency;
             }
         }
         return null;
     }
 
-    private static boolean hasCoordinate(String block, String groupId, String artifactId) {
-        return Pattern.compile("<groupId>\\s*" + Pattern.quote(groupId) + "\\s*</groupId>").matcher(block).find()
-                && Pattern.compile("<artifactId>\\s*" + Pattern.quote(artifactId) + "\\s*</artifactId>").matcher(block).find();
-    }
-
-    private static String optionalValue(String block, String element) {
-        Matcher matcher = Pattern.compile("<" + element + "\\b[^>]*>\\s*([^<]+?)\\s*</" + element + "\\s*>")
-                .matcher(block);
-        return matcher.find() ? matcher.group(1).trim() : null;
-    }
-
-    private record Source(String strategy, String propertyName, String literalVersion,
-                          String scope, String type, String classifier) { }
-
-    private record DirectUpdate(String groupId, String artifactId, String currentVersion, String targetVersion,
-                                String strategy, String propertyName, List<String> eligibleVersions,
-                                String scope, String type, String classifier) {
-        private DirectUpdate {
-            eligibleVersions = List.copyOf(eligibleVersions == null ? List.of() : eligibleVersions);
-        }
-        private String key() { return groupId + ":" + artifactId; }
-        private DirectUpdate withTarget(String version) {
-            return new DirectUpdate(groupId, artifactId, currentVersion, version, strategy, propertyName,
-                    eligibleVersions, scope, type, classifier);
-        }
-    }
-
-    private record ParentPropertyDeclaration(String propertyName, List<EffectivePom.Dependency> dependencies,
-                                             List<PropertySource> sources) { }
-
-    private record PropertySource(EffectivePom.PomSource coordinates, Path pomPath, String localValue) { }
-
-    private record ParentPropertyReview(List<OverrideReviewEntry> entries, List<PlanItem> items,
-                                       List<PlanIssue> warnings, List<PlanIssue> errors) {
-        private ParentPropertyReview {
-            entries = List.copyOf(entries);
-            items = List.copyOf(items);
-            warnings = List.copyOf(warnings);
-            errors = List.copyOf(errors);
-        }
-    }
-
-    private record ProbeResult(OverrideReviewEntry entry, List<DirectUpdate> updates) { }
-
-    private static String resolvedVersion(EffectivePom pom, OverrideDeclaration declaration) {
-        return resolvedVersion(pom, declaration.groupId() + ":" + declaration.artifactId());
-    }
-
-    private static String resolvedVersion(EffectivePom pom, String key) {
-        return java.util.stream.Stream.concat(pom.dependencies().stream(), pom.dependencyManagement().stream())
-                .filter(item -> item.key().equals(key))
-                .map(EffectivePom.Dependency::version).filter(Objects::nonNull).findFirst().orElse(null);
-    }
-
-    private List<ParentPropertyDeclaration> parentPropertyDeclarations(PlanningProject project, Path repository) {
-        EffectivePom pom = project.effectivePom();
-        Map<String, List<EffectivePom.Dependency>> dependencies = new java.util.LinkedHashMap<>();
-        Map<String, String> localProperties = localProperties(project.pomPath());
-        if (localProperties.isEmpty()) return List.of();
-        Map<String, EffectivePom.Dependency> effectiveDependencies = new java.util.LinkedHashMap<>();
-        java.util.stream.Stream.concat(pom.dependencies().stream(), pom.dependencyManagement().stream())
-                .forEach(dependency -> {
-                    effectiveDependencies.putIfAbsent(dependency.key(), dependency);
-                    if (dependency.versionProperty() != null && localProperties.containsKey(dependency.versionProperty()))
-                        dependencies.computeIfAbsent(dependency.versionProperty(), ignored -> new ArrayList<>())
-                                .add(dependency);
-                });
-        for (Path sourcePom : localSourcePoms(project, repository)) {
-            if (!files.exists(sourcePom)) continue;
-            for (PomSourceModelReader.DependencyDefinition definition : sourceReader.read(sourcePom).dependencies()) {
-                String property = propertyName(definition.version());
-                EffectivePom.Dependency effective = effectiveDependencies.get(definition.key());
-                if (property != null && localProperties.containsKey(property) && effective != null)
-                    dependencies.computeIfAbsent(property, ignored -> new ArrayList<>()).add(effective);
+    /** Reads the directly imported BOM declared by the project, if available. */
+    private PomSourceModelReader.Model importedBomModel(PlanningProject project, Path repository) {
+        PomSourceModelReader.Model source = reader.read(project.pomPath());
+        for (PomSourceModelReader.DependencyDefinition dependency : source.dependencies()) {
+            if (dependency.section() != VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
+                    || !"pom".equalsIgnoreCase(dependency.type())
+                    || !"import".equalsIgnoreCase(dependency.scope())) {
+                continue;
+            }
+            String version = dependency.version();
+            String property = propertyName(version);
+            if (property != null) {
+                PomSourceModelReader.PropertyDefinition definition = source.properties().get(property);
+                version = definition == null ? null : definition.value();
+            }
+            if (version == null || version.isBlank()) {
+                continue;
+            }
+            Path path = mavenRepositoryPom(dependency.groupId(), dependency.artifactId(), version);
+            if (path != null && exists(path)) {
+                return reader.read(path);
             }
         }
-        List<ParentPropertyDeclaration> result = new ArrayList<>();
-        for (Map.Entry<String, List<EffectivePom.Dependency>> entry : dependencies.entrySet()) {
-            String property = entry.getKey();
-            if (property.startsWith("cve-override.") || !localProperties.containsKey(property)) continue;
-            List<EffectivePom.Dependency> affected = entry.getValue().stream().distinct()
-                    .sorted(Comparator.comparing(EffectivePom.Dependency::key)).toList();
-            boolean externalParentSource = pom.parent() != null && externalParent(pom)
-                    && affected.stream().anyMatch(dependency -> parentOwns(pom, dependency));
-            List<PropertySource> sources = propertySources(project, repository, property);
-            if (sources.size() < 2 && !externalParentSource) continue;
-            result.add(new ParentPropertyDeclaration(property, affected, sources));
-        }
-        result.sort(Comparator.comparing(ParentPropertyDeclaration::propertyName));
-        return List.copyOf(result);
+        return null;
     }
 
-    private List<Path> localSourcePoms(PlanningProject project, Path repository) {
-        Path root = repository.toAbsolutePath().normalize();
-        LinkedHashSet<Path> result = new LinkedHashSet<>();
-        for (EffectivePom.PomSource source : project.effectivePom().pomChain()) {
-            if (!source.local() || source.pomPath() == null) continue;
-            Path path = resolveLocalPom(root, source.pomPath());
-            if (path != null) result.add(path);
-        }
-        Path own = project.pomPath().toAbsolutePath().normalize();
-        if (own.startsWith(root)) result.add(own);
-        return List.copyOf(result);
+    /** Resolves a Maven-cache path for one imported BOM. */
+    private static Path mavenRepositoryPom(String groupId, String artifactId, String version) {
+        Path localRepository = Path.of(System.getProperty("maven.repo.local",
+                Path.of(System.getProperty("user.home"), ".m2", "repository").toString()));
+        return localRepository.resolve(groupId.replace('.', java.io.File.separatorChar))
+                .resolve(artifactId).resolve(version)
+                .resolve(artifactId + "-" + version + ".pom")
+                .toAbsolutePath().normalize();
     }
 
-    private static String propertyName(String expression) {
-        if (expression == null) return null;
-        Matcher matcher = Pattern.compile("^\\$\\{([^{}]+)}$").matcher(expression.trim());
-        return matcher.matches() ? matcher.group(1).trim() : null;
+    /** Resolves a property expression in a dependency read from an external POM. */
+    private static EffectivePom.Dependency resolveExternalVersion(
+            EffectivePom.Dependency dependency, PomSourceModelReader.Model source) {
+        String property = dependency.versionProperty();
+        if (property == null) {
+            return dependency;
+        }
+        PomSourceModelReader.PropertyDefinition definition = source.properties().get(property);
+        if (definition == null) {
+            return dependency;
+        }
+        return new EffectivePom.Dependency(
+                dependency.groupId(), dependency.artifactId(), definition.value(),
+                dependency.scope(), dependency.type(), dependency.classifier(),
+                dependency.versionLocation(), property, dependency.optional(), dependency.exclusions());
     }
 
-    private List<PropertySource> propertySources(PlanningProject project, Path repository, String propertyName) {
-        Path repositoryRoot = repository.toAbsolutePath().normalize();
-        Path projectPom = project.pomPath().toAbsolutePath().normalize();
-        List<PropertySource> result = new ArrayList<>();
-        Set<Path> seen = new java.util.HashSet<>();
-        for (EffectivePom.PomSource source : project.effectivePom().pomChain()) {
-            if (!source.local() || source.pomPath() == null) continue;
-            Path sourcePom = resolveLocalPom(repositoryRoot, source.pomPath());
-            if (sourcePom == null || !seen.add(sourcePom) || !files.exists(sourcePom)) continue;
-            Map<String, String> properties = localProperties(sourcePom);
-            if (properties.containsKey(propertyName))
-                result.add(new PropertySource(source, sourcePom, properties.get(propertyName)));
+    /** Resolves a POM-chain path, including absolute paths to external cached POMs. */
+    private static Path sourcePath(Path repository, EffectivePom.PomSource source) {
+        if (!source.local()) {
+            Path localRepository = Path.of(System.getProperty("maven.repo.local",
+                    Path.of(System.getProperty("user.home"), ".m2", "repository").toString()));
+            return localRepository.resolve(source.groupId().replace('.', java.io.File.separatorChar))
+                    .resolve(source.artifactId())
+                    .resolve(source.version())
+                    .resolve(source.artifactId() + "-" + source.version() + ".pom")
+                    .toAbsolutePath().normalize();
         }
-        if (!seen.contains(projectPom) && files.exists(projectPom)
-                && localProperties(projectPom).containsKey(propertyName)
-                && projectPom.startsWith(repositoryRoot)) {
-            String relative = repositoryRoot.relativize(projectPom).toString().replace('\\', '/');
-            EffectivePom.PomSource source = new EffectivePom.PomSource(project.effectivePom().groupId(),
-                    project.effectivePom().artifactId(), project.effectivePom().version(), relative,
-                    files.sha256(projectPom), files.lastModified(projectPom), true);
-            result.add(0, new PropertySource(source, projectPom, localProperties(projectPom).get(propertyName)));
-        }
-        if (result.size() > 1 && !result.get(0).pomPath().equals(projectPom)) {
-            PropertySource current = result.stream().filter(source -> source.pomPath().equals(projectPom))
-                    .findFirst().orElse(null);
-            if (current != null) {
-                result.remove(current);
-                result.add(0, current);
-            }
-        }
-        return List.copyOf(result);
-    }
-
-    private static Path resolveLocalPom(Path repositoryRoot, String value) {
-        try {
-            Path path = Path.of(value);
-            Path absolute = (path.isAbsolute() ? path : repositoryRoot.resolve(path)).toAbsolutePath().normalize();
-            return absolute.startsWith(repositoryRoot) ? absolute : null;
-        } catch (RuntimeException exception) {
+        if (source.pomPath() == null || source.pomPath().isBlank()) {
             return null;
         }
+        Path path = Path.of(source.pomPath());
+        if (path.isAbsolute()) {
+            return path.normalize();
+        }
+        return local(repository, source.pomPath());
     }
 
-    private Map<String, String> localProperties(Path pom) {
+    /** Applies a temporary source change, regenerates effective POM and validates the result. */
+    private boolean probe(PlanningProject project, String changed, Path pom, String operation,
+            Map<Path, String> backups, Map<Path, EffectivePom> models, String expectedVersion,
+            String dependencyKey, List<PlanIssue> warnings) {
         try {
-            String xml = files.readText(pom, StandardCharsets.UTF_8);
-            Matcher properties = Pattern.compile("<properties\\b[^>]*>(.*?)</properties>", Pattern.DOTALL).matcher(xml);
-            if (!properties.find()) return Map.of();
-            Map<String, String> result = new java.util.LinkedHashMap<>();
-            Matcher property = Pattern.compile("<([A-Za-z_][A-Za-z0-9_.-]*)>\\s*([^<]*?)\\s*</\\1>")
-                    .matcher(properties.group(1));
-            while (property.find()) result.put(property.group(1), property.group(2).trim());
-            return result;
-        } catch (Exception exception) {
-            return Map.of();
+            backups.putIfAbsent(pom, read(pom));
+            if (activeTransaction != null) activeTransaction.snapshot(pom);
+            files.writeBytes(pom, changed.getBytes(StandardCharsets.UTF_8));
+            files.createDirectories(probe);
+            Path output = probe.resolve(operation.toLowerCase() + "-" + UUID.randomUUID() + ".xml");
+            var result = maven.generateEffectivePom(new MavenEffectivePomRequest(project.pomPath(), output));
+            if (!result.successful()) {
+                throw new IllegalStateException("Maven effective-pom failed: "
+                        + result.processResult().stderr());
+            }
+
+            EffectivePom after = parser.parseModel(output, models.get(norm(pom)).metadata(),
+                    models.get(norm(pom)).pomChain());
+            EffectivePom.Dependency dependency = find(after.dependencies(), dependencyKey);
+            if (dependency == null) {
+                dependency = find(after.dependencyManagement(), dependencyKey);
+            }
+            if (dependency == null) {
+                throw new IllegalStateException("result does not preserve " + dependencyKey);
+            }
+            if (expectedVersion != null && (dependency.version() == null
+                    || MavenVersionComparator.compareVersions(dependency.version(), expectedVersion) < 0)) {
+                throw new IllegalStateException("result version is older");
+            }
+            models.put(norm(pom), after);
+            if (activeTransaction != null) activeTransaction.accept(pom);
+            files.deleteIfExists(output);
+            return true;
+        } catch (RuntimeException exception) {
+            warnings.add(new PlanIssue(operation + "_NOT_REDUNDANT",
+                    "pomPath=" + pom + " key=" + dependencyKey + " message=" + safe(exception)));
+            if (activeTransaction != null) activeTransaction.reject(pom);
+            else restoreOne(pom, backups, warnings);
+            return false;
         }
     }
 
-    private static boolean parentOwns(EffectivePom pom, EffectivePom.Dependency dependency) {
-        EffectivePom.Dependency parent = pom.parent();
-        return parent != null && dependency.versionLocation() != null && externalParent(pom)
-                && (parent.groupId() + ":" + parent.artifactId() + ":" + parent.version())
-                .equals(dependency.versionLocation().artifact());
+    /** Checks ordering, reject rules, version patterns and update-level eligibility. */
+    private static VersionPolicyValidation validate(String groupId, String artifactId, String current,
+            String candidate, Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel level, UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules) {
+        return validate(groupId, artifactId, current, candidate, versions, level, patterns, rejects,
+                customRules, false);
     }
 
-    private static boolean externalParent(EffectivePom pom) {
-        EffectivePom.Dependency parent = pom.parent();
-        if (parent == null || pom.pomChain().isEmpty()) return false;
-        return pom.pomChain().stream().noneMatch(source -> source.local()
-                && source.groupId().equals(parent.groupId())
-                && source.artifactId().equals(parent.artifactId())
-                && source.version().equals(parent.version()));
+    /**
+     * Checks version policy and optionally accepts equality for a removal-only
+     * decision. Equality is safe for REMOVE_VERSION because the dependency
+     * management already provides exactly the version that remains after the
+     * explicit dependency version is removed.
+     */
+    private static VersionPolicyValidation validate(String groupId, String artifactId, String current,
+            String candidate, Map<String, List<VersionCacheDocument.VersionEntry>> versions,
+            UpdateLevel level, UpdateLevelPatternRules patterns, RejectPatternRules rejects,
+            CustomUpdateLevelRules customRules, boolean allowEqual) {
+        if (current == null || candidate == null) {
+            return VersionPolicyValidation.rejected("INVALID_VERSION", null,
+                    customRules.resolve(groupId, artifactId, level));
+        }
+        if (MavenVersionComparator.compareVersions(candidate, current) < 0) {
+            return VersionPolicyValidation.rejected("OLDER_THAN_CURRENT", null,
+                    customRules.resolve(groupId, artifactId, level));
+        }
+        String rejectDescriptor = rejects.matchingDescriptor(groupId, artifactId, candidate);
+        if (rejectDescriptor != null) {
+            return VersionPolicyValidation.rejected("REJECT_PATTERN", rejectDescriptor,
+                    customRules.resolve(groupId, artifactId, level));
+        }
+        UpdateLevelPatternRules.Match matching = patterns.matchingRule(groupId, artifactId);
+        if (matching != null && !matching.matchesVersions(current, candidate)) {
+            return VersionPolicyValidation.rejected("VERSION_PATTERN_MISMATCH", matching.descriptor(),
+                    customRules.resolve(groupId, artifactId, level));
+        }
+        UpdateLevel effectiveLevel = customRules.resolve(groupId, artifactId, level);
+        if (allowEqual && MavenVersionComparator.compareVersions(candidate, current) == 0) {
+            return VersionPolicyValidation.accepted(effectiveLevel);
+        }
+        List<VersionCacheDocument.VersionEntry> available = versions.getOrDefault(
+                groupId + ":" + artifactId, List.of());
+        if (available.isEmpty()) {
+            return matchesUpdateLevel(current, candidate, effectiveLevel)
+                    ? VersionPolicyValidation.accepted(effectiveLevel)
+                    : VersionPolicyValidation.rejected("UPDATE_LEVEL_NOT_ALLOWED", null, effectiveLevel);
+        }
+        boolean eligible = new DefaultVersionUpdatePolicy(level, customRules, patterns, rejects)
+                .recommend(groupId, artifactId, current, available)
+                .eligibleVersions().contains(candidate);
+        return eligible ? VersionPolicyValidation.accepted(effectiveLevel)
+                : VersionPolicyValidation.rejected("UPDATE_LEVEL_NOT_ALLOWED", null, effectiveLevel);
     }
 
-    private List<OverrideDeclaration> declarations(Path pom) {
-        try {
-            String xml = files.readText(pom, StandardCharsets.UTF_8);
-            Matcher management = DEPENDENCY_MANAGEMENT.matcher(xml);
-            List<OverrideDeclaration> result = new ArrayList<>();
-            while (management.find()) {
-                Matcher dependency = DEPENDENCY.matcher(management.group());
-                while (dependency.find()) {
-                    String block = dependency.group();
-                    Matcher group = GROUP.matcher(block), artifact = ARTIFACT.matcher(block), version = VERSION.matcher(block);
-                    if (!group.find() || !artifact.find() || !version.find()) continue;
-                    String groupId = group.group(1).trim();
-                    String artifactId = artifact.group(1).trim();
-                    String property = version.group(1).trim();
-                    if (!property.startsWith("cve-override.")) {
-                        continue;
-                    }
-                    String propertyPattern = "<" + Pattern.quote(property) + ">\\s*([^<]+?)\\s*</" + Pattern.quote(property) + ">";
-                    Matcher propertyMatcher = Pattern.compile(propertyPattern).matcher(xml);
-                    if (propertyMatcher.find())
-                        result.add(new OverrideDeclaration(groupId, artifactId,
-                            property, propertyMatcher.group(1).trim(), block));
+    /** Applies the update-level boundary when no version cache is available. */
+    private static boolean matchesUpdateLevel(String current, String candidate, UpdateLevel level) {
+        int[] expected = numericParts(current);
+        int[] actual = numericParts(candidate);
+        if (expected.length == 0 || actual.length == 0) return false;
+        if (level == UpdateLevel.PATCH) {
+            return actual[0] == expected[0] && value(actual, 1) == value(expected, 1);
+        }
+        if (level == UpdateLevel.MINOR) return actual[0] == expected[0];
+        return true;
+    }
+
+    /** Extracts numeric major/minor/patch components from a Maven version. */
+    private static int[] numericParts(String version) {
+        String core = version == null ? "" : version.split("-", 2)[0];
+        String[] parts = core.split("\\.");
+        List<Integer> values = new ArrayList<>();
+        for (String part : parts) {
+            try {
+                values.add(Integer.parseInt(part));
+            } catch (NumberFormatException exception) {
+                break;
+            }
+        }
+        return values.stream().mapToInt(Integer::intValue).toArray();
+    }
+
+    private static int value(int[] values, int index) {
+        return index < values.length ? values[index] : 0;
+    }
+
+    /** Compares dependency attributes relevant to dependency-management identity. */
+    private static boolean same(EffectivePom.Dependency left, EffectivePom.Dependency right) {
+        return Objects.equals(n(left.scope(), "compile"), n(right.scope(), "compile"))
+                && Objects.equals(n(left.type(), "jar"), n(right.type(), "jar"))
+                && Objects.equals(left.classifier(), right.classifier())
+                && Objects.equals(left.optional(), right.optional())
+                && Set.copyOf(left.exclusions()).equals(Set.copyOf(right.exclusions()));
+    }
+
+    /** Removes one property element from the source properties block. */
+    private static String removeProperty(String content, String name) {
+        Matcher properties = Pattern.compile("<properties\\b[^>]*>(.*?)</properties>", Pattern.DOTALL)
+                .matcher(content);
+        if (!properties.find()) {
+            return content;
+        }
+        Matcher property = Pattern.compile("<" + Pattern.quote(name)
+                + "\\b[^>]*>.*?</" + Pattern.quote(name) + "\\s*>", Pattern.DOTALL)
+                .matcher(properties.group(1));
+        if (!property.find()) {
+            return content;
+        }
+        return content.substring(0, properties.start(1)) + property.replaceFirst("")
+                + content.substring(properties.end(1));
+    }
+
+    /** Creates the domain decision describing a successful removal candidate. */
+    private StrategyDecision decision(PlanningStrategy strategy, PlanningProject project,
+            String groupId, String artifactId, String current, String target, String property,
+            String sourceCoordinates, String path, String commit) {
+        Map<String, String> details = new LinkedHashMap<>();
+        if (property != null) {
+            details.put("propertyName", property);
+        }
+        details.put("operation", "REMOVE");
+        details.put("affectedLibraries", groupId + ":" + artifactId + ":" + current);
+        if (strategy == PlanningStrategy.REMOVE_PROPERTY) {
+            details.put("localPropertyValue", current);
+            details.put("affectedDependencies", groupId + ":" + artifactId);
+        }
+        if (sourceCoordinates != null) {
+            details.put("sourceCoordinates", sourceCoordinates);
+        }
+        List<String> elements = strategy == PlanningStrategy.REMOVE_PROPERTY
+                ? List.of("/project/properties/" + property)
+                : strategy == PlanningStrategy.REMOVE_DEPENDENCY_MANAGEMENT
+                        ? List.of("/project/dependencyManagement/dependencies/dependency")
+                        : List.of("/project/dependencies/dependency/version");
+        return new StrategyDecision(strategy, project, new PlanArtifact(groupId, artifactId),
+                current, target, elements, property, VersionSource.SourceSection.UNKNOWN,
+                List.of(groupId + ":" + artifactId + ":" + current),
+                List.of(), List.of(), details, List.of());
+    }
+
+    /** Finds the source coordinates of the inherited management declaration. */
+    private String sourceCoordinatesForManagement(PlanningProject project,
+            PomSourceModelReader.DependencyDefinition declaration,
+            Map<String, PlanningProject> byId, Path repository) {
+        Path current = norm(project.pomPath());
+        for (EffectivePom.PomSource source : project.effectivePom().pomChain()) {
+            Path path = sourcePath(repository, source);
+            if (path == null || path.equals(current)) {
+                continue;
+            }
+            PlanningProject parent = byId.values().stream()
+                    .filter(candidate -> norm(candidate.pomPath()).equals(path))
+                    .findFirst().orElse(null);
+            if (parent != null && find(parent.effectivePom().dependencyManagement(), declaration) != null) {
+                return coords(parent.effectivePom()) + ":" + parent.effectivePom().version();
+            }
+            if (exists(path)) {
+                PomSourceModelReader.Model external = reader.read(path);
+                boolean found = external.dependencies().stream()
+                        .anyMatch(candidate -> candidate.section()
+                                == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
+                                && candidate.key().equals(declaration.key()));
+                if (found) {
+                    return source.groupId() + ":" + source.artifactId() + ":" + source.version();
                 }
             }
-            return result;
-        } catch (Exception exception) {
-            return List.of();
+        }
+        PomSourceModelReader.Model source = reader.read(project.pomPath());
+        for (PomSourceModelReader.DependencyDefinition dependency : source.dependencies()) {
+            if (dependency.section() == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
+                    && "pom".equalsIgnoreCase(dependency.type())
+                    && "import".equalsIgnoreCase(dependency.scope())) {
+                String version = dependency.version();
+                String property = propertyName(version);
+                if (property != null) {
+                    PomSourceModelReader.PropertyDefinition definition = source.properties().get(property);
+                    version = definition == null ? null : definition.value();
+                }
+                Path bom = version == null ? null
+                        : mavenRepositoryPom(dependency.groupId(), dependency.artifactId(), version);
+                if (bom != null && exists(bom)) {
+                    boolean found = reader.read(bom).dependencies().stream()
+                            .anyMatch(candidate -> candidate.section()
+                                    == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
+                                    && candidate.key().equals(declaration.key()));
+                    if (found) {
+                        return dependency.groupId() + ":" + dependency.artifactId() + ":" + version;
+                    }
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Creates the review entry shown to callers for a redundant declaration. */
+    private static OverrideReviewEntry entry(PlanningProject project,
+            PomSourceModelReader.DependencyDefinition declaration, String current, String target,
+            String operation) {
+        return new OverrideReviewEntry(project.projectId(), project.pomPath().toString(),
+                declaration.groupId(), declaration.artifactId(), null, current, current, target,
+                OverrideReviewStatus.REDUNDANT,
+                new PlanIssue(operation + "_REDUNDANT",
+                        "projectId=" + project.projectId() + " library=" + declaration.key()),
+                List.of(declaration.key()));
+    }
+
+    /** Creates the editor request shared by removal operations. */
+    private static PomEditRequest newRequest(Path pom, String operation, String groupId,
+            String artifactId, String current, String target, Map<String, String> details) {
+        return new PomEditRequest(pom, operation, groupId, artifactId, current, target,
+                null, null, null, null, "REMOVE", details, null);
+    }
+
+    /** Converts source dependency attributes to editor request details. */
+    private static Map<String, String> requestDetails(
+            PomSourceModelReader.DependencyDefinition declaration, Map<String, String> extra) {
+        Map<String, String> details = new LinkedHashMap<>(extra);
+        details.put("scope", n(declaration.scope(), "compile"));
+        details.put("type", n(declaration.type(), "jar"));
+        if (declaration.classifier() != null) {
+            details.put("classifier", declaration.classifier());
+        }
+        details.put("optional", String.valueOf(Boolean.TRUE.equals(declaration.optional())));
+        return details;
+    }
+
+    /** Builds a stable key used to deduplicate equivalent decisions. */
+    private static String decisionKey(StrategyDecision decision) {
+        return norm(decision.targetProject().pomPath()) + "|" + decision.strategy() + "|"
+                + decision.propertyName() + "|" + decision.artifact().groupId() + ":"
+                + decision.artifact().artifactId();
+    }
+
+    /** Finds a dependency by its groupId/artifactId key. */
+    private static EffectivePom.Dependency find(List<EffectivePom.Dependency> dependencies, String key) {
+        return dependencies == null ? null : dependencies.stream()
+                .filter(dependency -> dependency.key().equals(key)).findFirst().orElse(null);
+    }
+
+    /** Finds a dependency matching both coordinates and source declaration attributes. */
+    private static EffectivePom.Dependency find(List<EffectivePom.Dependency> dependencies,
+            PomSourceModelReader.DependencyDefinition declaration) {
+        return dependencies == null ? null : dependencies.stream()
+                .filter(dependency -> dependency.key().equals(declaration.key())
+                        && sameAttributes(dependency, declaration))
+                .findFirst().orElse(null);
+    }
+
+    /** Compares effective dependency attributes with a source declaration. */
+    private static boolean sameAttributes(EffectivePom.Dependency dependency,
+            PomSourceModelReader.DependencyDefinition declaration) {
+        return Objects.equals(n(dependency.scope(), "compile"), n(declaration.scope(), "compile"))
+                && Objects.equals(n(dependency.type(), "jar"), n(declaration.type(), "jar"))
+                && Objects.equals(dependency.classifier(),
+                        blank(declaration.classifier()) ? null : declaration.classifier())
+                && Objects.equals(Boolean.TRUE.equals(dependency.optional()),
+                        Boolean.TRUE.equals(declaration.optional()))
+                && Set.copyOf(dependency.exclusions().stream()
+                        .map(EffectivePom.Exclusion::key).toList())
+                        .equals(Set.copyOf(declaration.exclusions()));
+    }
+
+    /** Reads a dependency version from dependencies or dependency management. */
+    private static String effectiveVersion(EffectivePom model, String key) {
+        if (model == null) {
+            return null;
+        }
+        EffectivePom.Dependency dependency = find(model.dependencies(), key);
+        if (dependency == null) {
+            dependency = find(model.dependencyManagement(), key);
+        }
+        return dependency == null ? null : dependency.version();
+    }
+
+    /** Restores every source POM changed during the review. */
+    private void restore(Map<Path, String> backups, List<PlanIssue> errors) {
+        backups.forEach((path, original) -> {
+            try {
+                files.writeBytes(path, original.getBytes(StandardCharsets.UTF_8));
+            } catch (RuntimeException exception) {
+                errors.add(new PlanIssue("OVERRIDE_REVIEW_RESTORE_FAILED",
+                        "pomPath=" + path + " message=" + safe(exception)));
+            }
+        });
+    }
+
+    /** Restores one POM after an unsuccessful sandbox probe. */
+    private void restoreOne(Path path, Map<Path, String> backups, List<PlanIssue> warnings) {
+        String original = backups.get(path);
+        if (original == null) {
+            return;
+        }
+        restoreProbeState(path, original, warnings);
+    }
+
+    /** Restores the state immediately preceding a probe and keeps its transaction hash in sync. */
+    private void restoreProbeState(Path path, String content, List<PlanIssue> warnings) {
+        try {
+            files.writeBytes(path, content.getBytes(StandardCharsets.UTF_8));
+            if (activeTransaction != null) activeTransaction.markWritten(path);
+        } catch (RuntimeException exception) {
+            warnings.add(new PlanIssue("OVERRIDE_REVIEW_RESTORE_FAILED",
+                    "pomPath=" + path + " message=" + safe(exception)));
         }
     }
 
-    private static String stableId(String pomPath, OverrideDeclaration declaration) {
-        return hash(pomPath + "|" + declaration.groupId() + ":" + declaration.artifactId()
-                + "|REMOVE_CVE_OVERRIDE").substring(0, 16);
+    /** Finds a selected project by its normalized POM path. */
+    private static PlanningProject projectByPath(Map<String, PlanningProject> byId, Path path) {
+        return byId.values().stream()
+                .filter(project -> norm(project.pomPath()).equals(norm(path)))
+                .findFirst().orElse(null);
     }
 
-    private static String hash(String value) {
-        try { return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(value.getBytes(StandardCharsets.UTF_8))); }
-        catch (Exception exception) { throw new IllegalStateException(exception); }
+    /** Checks that a path points to an existing regular file. */
+    private boolean exists(Path path) {
+        return files.exists(path) && !files.isDirectory(path);
     }
 
-    private record OverrideDeclaration(String groupId, String artifactId, String propertyName,
-                                       String forcedVersion, String dependencyBlock) {
-        private String removeFrom(String xml) {
-            String result = xml.replace(dependencyBlock, "");
-            if (result.contains("${" + propertyName + "}")) return result;
-            Pattern property = Pattern.compile("<" + Pattern.quote(propertyName) + ">\\s*[^<]+?\\s*</"
-                    + Pattern.quote(propertyName) + ">", Pattern.DOTALL);
-            return property.matcher(result).replaceFirst("");
+    /** Reads a source POM as UTF-8 text. */
+    private String read(Path path) {
+        return files.readText(path, StandardCharsets.UTF_8);
+    }
+
+    /** Normalizes a path for use as a map key. */
+    private static Path norm(Path path) {
+        return path.toAbsolutePath().normalize();
+    }
+
+    /** Returns project coordinates without a version. */
+    private static String coords(EffectivePom model) {
+        return model.groupId() + ":" + model.artifactId();
+    }
+
+    /** Extracts groupId and artifactId from a Maven coordinate string. */
+    private static String coords(String coordinates) {
+        if (coordinates == null) {
+            return null;
+        }
+        String[] parts = coordinates.split(":");
+        return parts.length > 1 ? parts[0] + ":" + parts[1] : null;
+    }
+
+    /** Resolves a chain path only when it remains inside the selected repository. */
+    private static Path local(Path repository, String path) {
+        if (path == null) {
+            return null;
+        }
+        Path candidate = repository.resolve(path).normalize();
+        return candidate.startsWith(repository) ? candidate : null;
+    }
+
+    /** Converts an absolute POM path to a repository-relative path. */
+    private static String rel(Path repository, Path path) {
+        return repository.toAbsolutePath().normalize().relativize(norm(path)).toString()
+                .replace('\\', '/');
+    }
+
+    /** Returns a fallback for null or blank values. */
+    private static String n(String value, String fallback) {
+        return value == null || value.isBlank() ? fallback : value;
+    }
+
+    /** Tests whether a string is null or blank. */
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    /** Builds a contextual warning for one project and dependency. */
+    private static PlanIssue issue(String reason, PlanningProject project, String key,
+            RuntimeException exception) {
+        return new PlanIssue(reason, "projectId=" + project.projectId() + " library=" + key
+                + " message=" + safe(exception));
+    }
+
+    /** Returns an exception message suitable for a plan issue. */
+    private static String safe(Throwable exception) {
+        return exception.getMessage() == null ? exception.getClass().getSimpleName()
+                : exception.getMessage();
+    }
+
+    /** Counts local entries in a project's effective-POM chain. */
+    private int localDepth(PlanningProject project) {
+        return (int) project.effectivePom().pomChain().stream()
+                .filter(EffectivePom.PomSource::local).count();
+    }
+
+    /** One effective dependency usage of a source property. */
+    private record Usage(Path owner, String property, String artifact, String current,
+            PlanningProject project) {
+    }
+
+    private record UsageFailure(Usage usage, String inherited, VersionPolicyValidation validation) {
+    }
+
+    private record VersionPolicyValidation(boolean allowed, String reason, String descriptor,
+            UpdateLevel level) {
+        private static VersionPolicyValidation accepted(UpdateLevel level) {
+            return new VersionPolicyValidation(true, null, null, level);
         }
 
-        private OverrideReviewEntry entry(PlanningProject project, OverrideReviewStatus status,
-                                          PlanIssue issue, String after) {
-            return new OverrideReviewEntry(project.projectId(), project.pomPath().toString(), groupId, artifactId,
-                    propertyName, forcedVersion, forcedVersion, after, status, issue, List.of(project.projectId()));
+        private static VersionPolicyValidation rejected(String reason, String descriptor,
+                UpdateLevel level) {
+            return new VersionPolicyValidation(false, reason, descriptor, level);
         }
     }
 }

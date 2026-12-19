@@ -63,6 +63,27 @@ class PomEditorTest {
     }
 
     @Test
+    void removesDependencyManagementEntryUsingItsPropertyExpression() throws Exception {
+        Path pom = write("""
+                <project>
+                    <modelVersion>4.0.0</modelVersion>
+                    <properties><shared.version>1.2.3</shared.version></properties>
+                    <dependencyManagement><dependencies><dependency>
+                        <groupId>g</groupId><artifactId>a</artifactId><version>${shared.version}</version>
+                    </dependency></dependencies></dependencyManagement>
+                </project>
+                """);
+
+        PomChange change = editor().prepare(new PomEditRequest(pom, "REMOVE_DEPENDENCY_MANAGEMENT", "g", "a",
+                "1.2.3", "1.2.3", null, null, null, null, null,
+                Map.of("propertyName", "shared.version"), null));
+
+        assertTrue(change.changed());
+        assertFalse(change.changedContent().contains("<artifactId>a</artifactId>"));
+        assertTrue(change.changedContent().contains("<shared.version>1.2.3</shared.version>"));
+    }
+
+    @Test
     void directDependencyDoesNotSelectDependencyManagementSection() throws Exception {
         Path pom = write("""
                 <project>
@@ -334,25 +355,6 @@ class PomEditorTest {
         assertTrue(change.changedContent().contains("        <existing>value</existing>"));
         assertTrue(change.changedContent().contains("        <cve-override.a.version>2.1</cve-override.a.version>"));
         assertTrue(change.changedContent().contains("    </dependencies>"));
-    }
-
-    @Test
-    void removesOwnedOverrideButKeepsOtherPropertyUsage() throws Exception {
-        Path pom = write("""
-                <project>
-                    <modelVersion>4.0.0</modelVersion>
-                    <dependencyManagement><dependencies>
-                        <dependency><groupId>g</groupId><artifactId>a</artifactId><version>${cve-override.a.version}</version></dependency>
-                    </dependencies></dependencyManagement>
-                    <properties><cve-override.a.version>2.1</cve-override.a.version><other>${cve-override.a.version}</other></properties>
-                </project>
-                """);
-
-        PomChange change = editor().prepare(new PomEditRequest(pom, "REMOVE_CVE_OVERRIDE", "g", "a", "2.1", null,
-                "cve-override.a.version", null, null, null, "REMOVE", Map.of(), null));
-
-        assertTrue(!change.changedContent().contains("<dependency><groupId>g</groupId>"));
-        assertTrue(change.changedContent().contains("<cve-override.a.version>"));
     }
 
     @Test

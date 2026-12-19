@@ -21,7 +21,7 @@
       "source" : "CANONICAL_REPORT",
       "occurrencePathId" : "scafixfixture.app:app:1.0.0/0"
     },
-    "pomSha256" : "ef34f9dcd085e91c0767a39c9b756b878774cbba0a157b4deff71d6215fc8dc5",
+    "pomSha256" : "1bda41279318260bee42ef2a78e316e7ef7737e5b2315a1e7e7ba2f9298daf3b",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],
@@ -57,7 +57,7 @@
       "source" : "CANONICAL_REPORT",
       "occurrencePathId" : "scafixfixture.app:app:1.0.0/0"
     },
-    "pomSha256" : "ef34f9dcd085e91c0767a39c9b756b878774cbba0a157b4deff71d6215fc8dc5",
+    "pomSha256" : "1bda41279318260bee42ef2a78e316e7ef7737e5b2315a1e7e7ba2f9298daf3b",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],

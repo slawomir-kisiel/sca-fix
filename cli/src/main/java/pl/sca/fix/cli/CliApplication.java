@@ -9,6 +9,7 @@ import pl.sca.fix.core.workspace.FileWorkspaceStore;
 import pl.sca.fix.core.workspace.WorkspaceStateJsonCodec;
 import pl.sca.fix.core.maven.NioFileSystemAdapter;
 import pl.sca.fix.core.maven.SystemProcessRunner;
+import pl.sca.fix.core.plan.PlanningSourceRecovery;
 
 /** Production entry point for the standalone executable CLI. */
 public final class CliApplication {
@@ -39,6 +40,18 @@ public final class CliApplication {
             CliConfiguration configuration = new CliConfigurationParser().parse(args);
             if (configuration == null) return 0;
             verbose = configuration.verbose();
+            PlanningSourceRecovery recovery = new PlanningSourceRecovery(new NioFileSystemAdapter());
+            PlanningSourceRecovery.RecoveryState recoveryState = recovery.inspect(java.nio.file.Path.of(configuration.repository()));
+            if (configuration.repair()) {
+                recovery.repair(java.nio.file.Path.of(configuration.repository()));
+                System.out.println("Repaired source files from " + recoveryState.backups().size()
+                        + " scafix-backup file(s).");
+            }
+            if (!recoveryState.backups().isEmpty()) {
+                throw new CliConfigException("SOURCE_RECOVERY_REQUIRED", "repair",
+                        "Unfinished source transaction detected in: " + recoveryState.backups()
+                                + "; run with --repair before starting the pipeline");
+            }
             SystemProcessRunner processes = new SystemProcessRunner(verbose);
             NioFileSystemAdapter files = new NioFileSystemAdapter();
             FileWorkspaceStore store = new FileWorkspaceStore(configuration.workspaceRoot(), files,

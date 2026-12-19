@@ -63,7 +63,7 @@ Poniższe fragmenty pochodzą z POM-ów tego fixture’u. Pokazują tylko elemen
 
 - Manifest: [case.json](case.json); konfiguracja CLI: [plik konfiguracji](../../../configurations/scan-minor.json).
 - Raport wejściowy: [report.json](report.json) zawiera:
-- scafixfixture.vulnerable:vulnerable-library:1.2.0 — CVE-2026-1001
+- scafixfixture.vulnerable:vulnerable-library:1.2.1 — CVE-2026-1001
 
 POM-y repozytorium:
 - [pom.xml](repository/pom.xml) — scafixfixture.external:app; źródłowy POM projektu lub parenta.

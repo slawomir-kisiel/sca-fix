@@ -34,12 +34,12 @@ class ScaFixPipelineTest {
             return PipelineStageResult.completed(stage.name().toLowerCase() + ".json");
         }, new FakeGit(), fixedClock());
 
-        WorkspaceState result = pipeline.run(request(PipelineMode.NEW, "ws-1", true, true));
+        WorkspaceState result = pipeline.run(requestWithUpdateAll(PipelineMode.NEW, "ws-1", true, true));
 
         assertEquals(WorkspaceState.Status.COMPLETED, result.status());
         assertTrue(stages.contains(WorkspaceState.Stage.OVERRIDE_REVIEW));
-        assertEquals(List.of("DISCOVERY", "MAVEN_ANALYSIS", "REPORT", "CORRELATION", "OVERRIDE_REVIEW",
-                "PLANNING", "SUMMARY"), stages.stream().map(Enum::name).toList());
+        assertEquals(List.of("DISCOVERY", "MAVEN_ANALYSIS", "REPORT", "CORRELATION", "PLANNING", "UPDATE_ALL",
+                "OVERRIDE_REVIEW", "COMPACTING", "SUMMARY"), stages.stream().map(Enum::name).toList());
         assertEquals(WorkspaceState.StageStatus.COMPLETED,
                 result.stages().stream().filter(stage -> stage.name().equals("OVERRIDE_REVIEW")).findFirst().orElseThrow().status());
     }
@@ -57,7 +57,42 @@ class ScaFixPipelineTest {
 
         assertEquals(WorkspaceState.Status.COMPLETED, result.status());
         assertEquals(List.of(WorkspaceState.Stage.DISCOVERY, WorkspaceState.Stage.MAVEN_ANALYSIS,
-                WorkspaceState.Stage.OVERRIDE_REVIEW, WorkspaceState.Stage.SUMMARY), stages);
+                WorkspaceState.Stage.OVERRIDE_REVIEW, WorkspaceState.Stage.COMPACTING,
+                WorkspaceState.Stage.SUMMARY), stages);
+    }
+
+    @Test
+    void standaloneApplyDoesNotRunDiscoveryOrMavenAnalysis() {
+        MemoryStore store = new MemoryStore();
+        List<WorkspaceState.Stage> stages = new ArrayList<>();
+        ScaFixPipeline pipeline = new ScaFixPipeline(store, (stage, state) -> {
+            stages.add(stage);
+            return PipelineStageResult.completed();
+        }, new FakeGit(), fixedClock());
+
+        PipelineRequest request = new PipelineRequest("ws-apply", REPOSITORY,
+                Path.of("workspaces"), Path.of("poms"), List.of("*"), UpdateLevel.MINOR,
+                PipelineMode.NEW, false, false, true, false, false, false);
+
+        WorkspaceState result = pipeline.run(request);
+
+        assertEquals(WorkspaceState.Status.COMPLETED, result.status());
+        assertEquals(List.of(WorkspaceState.Stage.APPLY, WorkspaceState.Stage.SUMMARY), stages);
+    }
+
+    @Test
+    void runsUpdateAllAfterReportPlanning() {
+        MemoryStore store = new MemoryStore();
+        List<WorkspaceState.Stage> stages = new ArrayList<>();
+        ScaFixPipeline pipeline = new ScaFixPipeline(store, (stage, state) -> {
+            stages.add(stage);
+            return PipelineStageResult.completed();
+        }, new FakeGit(), fixedClock());
+
+        pipeline.run(requestWithUpdateAll(PipelineMode.NEW, "ws-update-all", false, false));
+
+        assertEquals(List.of(WorkspaceState.Stage.DISCOVERY, WorkspaceState.Stage.MAVEN_ANALYSIS,
+                WorkspaceState.Stage.UPDATE_ALL, WorkspaceState.Stage.SUMMARY), stages);
     }
 
     @Test
@@ -157,6 +192,14 @@ class ScaFixPipelineTest {
                                            boolean report, boolean overrideReview) {
         return new PipelineRequest(workspaceId, REPOSITORY, Path.of("workspaces"), Path.of("poms"),
                 List.of("*"), UpdateLevel.MINOR, mode, overrideReview, report, false, false, false, false);
+    }
+
+    private static PipelineRequest requestWithUpdateAll(PipelineMode mode, String workspaceId,
+                                                        boolean report, boolean overrideReview) {
+        return new PipelineRequest(workspaceId, REPOSITORY, Path.of("workspaces"), Path.of("poms"),
+                List.of("*"), UpdateLevel.MINOR, mode, overrideReview, report, false, false, false, false,
+                null, null, null, null, List.of(), List.of(), UpdateLevel.PATCH,
+                ParentPropertyOverrideStrategy.DEEPEST_PARENT, true);
     }
 
     private static Clock fixedClock() {

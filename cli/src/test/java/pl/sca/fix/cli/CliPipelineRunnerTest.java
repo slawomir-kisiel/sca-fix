@@ -35,7 +35,8 @@ class CliPipelineRunnerTest {
 
         assertEquals(WorkspaceState.Status.COMPLETED, result.summary().status());
         assertEquals(List.of(WorkspaceState.Stage.DISCOVERY, WorkspaceState.Stage.MAVEN_ANALYSIS,
-                WorkspaceState.Stage.OVERRIDE_REVIEW, WorkspaceState.Stage.SUMMARY), stages);
+                WorkspaceState.Stage.OVERRIDE_REVIEW, WorkspaceState.Stage.COMPACTING,
+                WorkspaceState.Stage.SUMMARY), stages);
     }
 
     @Test

@@ -1,0 +1,6 @@
+{
+  "name": "A2",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json",
+  "applyExpectedRepository": "expected-after-apply"
+}

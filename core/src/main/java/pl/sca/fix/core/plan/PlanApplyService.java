@@ -8,6 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import pl.sca.fix.core.maven.MavenVersionComparator;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.port.GitPort;
 import pl.sca.fix.core.port.GitStatus;
@@ -19,15 +20,22 @@ public final class PlanApplyService {
     private final FileSystemPort files;
     private final GitPort git;
     private final PomEditor editor;
+    private final PomSourceModelReader sourceReader;
     private final PlanDocumentValidator validator = new PlanDocumentValidator();
 
     public PlanApplyService(FileSystemPort files, GitPort git) {
         this.files = Objects.requireNonNull(files, "files must not be null");
         this.git = Objects.requireNonNull(git, "git must not be null");
         this.editor = new PomEditor(files);
+        this.sourceReader = new PomSourceModelReader(files, false);
     }
 
     public PlanApplyResult apply(PlanApplyRequest request) {
+        return apply(request, null);
+    }
+
+    /** Applies a plan while registering changed POMs in a caller-owned transaction. */
+    public PlanApplyResult apply(PlanApplyRequest request, PlanningSourceTransaction transaction) {
         PlanDocument plan = request.plan();
         validator.validate(plan);
         Path repository = request.repository().toAbsolutePath().normalize();
@@ -88,10 +96,24 @@ public final class PlanApplyService {
             planned++;
             LOG.info("Applying plan item itemId={} strategy={} pomPath={}", item.itemId(), item.strategy(), item.project().pomPath());
             try {
-                PomChange change = editor.prepare(toEditRequest(item, repository));
+                Path source = resolvePom(repository, item);
+                String actualVersion = actualVersion(item, source);
+                if (alreadyAtOrAboveTarget(item, actualVersion)) {
+                    String message = "Current target location is already at or above target version"
+                            + ": actual=" + actualVersion + " target=" + item.targetVersion();
+                    skipped++;
+                    updated.add(copy(item, "SKIPPED", message));
+                    results.add(new PlanApplyItemResult(item.itemId(), "SKIPPED", false, "", message));
+                    LOG.info("Skipping plan item itemId={} reason=ALREADY_AT_OR_ABOVE_TARGET actualVersion={} targetVersion={}",
+                            item.itemId(), actualVersion, item.targetVersion());
+                    continue;
+                }
+                PomChange change = editor.prepare(toEditRequest(item, repository, actualVersion));
                 if (!request.dryRun() && change.changed()) {
-                    files.writeAtomically(repository.resolve(item.project().pomPath()).normalize(),
+                    if (transaction != null) transaction.begin(source);
+                    files.writeAtomically(source,
                             change.changedContent().getBytes(StandardCharsets.UTF_8));
+                    if (transaction != null) transaction.markWritten(source);
                 }
                 String itemDiff = change.diff();
                 if (!itemDiff.isBlank()) {
@@ -151,11 +173,41 @@ public final class PlanApplyService {
     }
 
     private PomEditRequest toEditRequest(PlanItem item, Path repository) {
+        return toEditRequest(item, repository, item.currentVersion());
+    }
+
+    private PomEditRequest toEditRequest(PlanItem item, Path repository, String currentVersion) {
         return new PomEditRequest(resolvePom(repository, item), item.strategy(), item.artifact().groupId(),
-                item.artifact().artifactId(), item.currentVersion(), item.targetVersion(),
+                item.artifact().artifactId(), currentVersion, item.targetVersion(),
                 item.details().get("propertyName"), item.details().get("scope"), item.details().get("type"),
                 item.details().get("classifier"), item.details().getOrDefault("operation", "ADD_OR_UPDATE"),
                 item.details(), null);
+    }
+
+    /** Reads the version currently present at the exact source location edited by the item. */
+    private String actualVersion(PlanItem item, Path pom) {
+        PomSourceModelReader.Model model = sourceReader.read(pom);
+        String propertyName = item.details().get("propertyName");
+        if (propertyName != null && !propertyName.isBlank()) {
+            PomSourceModelReader.PropertyDefinition property = model.properties().get(propertyName);
+            if (property != null) return property.value();
+        }
+        if ("UPGRADE_PARENT".equalsIgnoreCase(item.strategy())) return model.parentVersion();
+        String section = item.details().getOrDefault("sourceSection", "");
+        VersionSource.SourceSection expected = "DEPENDENCY_MANAGEMENT".equalsIgnoreCase(section)
+                ? VersionSource.SourceSection.DEPENDENCY_MANAGEMENT : VersionSource.SourceSection.DEPENDENCIES;
+        return model.dependencies().stream()
+                .filter(dependency -> dependency.section() == expected)
+                .filter(dependency -> dependency.key().equals(item.artifact().groupId() + ":" + item.artifact().artifactId()))
+                .map(PomSourceModelReader.DependencyDefinition::version)
+                .filter(version -> version != null && !version.isBlank() && !version.startsWith("${"))
+                .findFirst().orElse(null);
+    }
+
+    private static boolean alreadyAtOrAboveTarget(PlanItem item, String actualVersion) {
+        return item.targetVersion() != null && !item.targetVersion().isBlank()
+                && actualVersion != null && !actualVersion.isBlank()
+                && MavenVersionComparator.compareVersions(actualVersion, item.targetVersion()) >= 0;
     }
 
     private static PlanItem copy(PlanItem item, String status, String errorMessage) {

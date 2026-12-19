@@ -1,0 +1,5 @@
+{
+  "name": "E3 shared parent models are refreshed for all children",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json"
+}

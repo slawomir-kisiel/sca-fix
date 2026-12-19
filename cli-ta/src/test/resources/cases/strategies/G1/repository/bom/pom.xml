@@ -1,0 +1,11 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>scafixfixture.g1</groupId>
+  <artifactId>bom</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <properties><v2.version>2.0.0</v2.version></properties>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>scafixfixture.g1</groupId><artifactId>v2</artifactId><version>${v2.version}</version></dependency>
+  </dependencies></dependencyManagement>
+</project>

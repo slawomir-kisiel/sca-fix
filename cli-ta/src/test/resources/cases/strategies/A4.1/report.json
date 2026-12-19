@@ -1,0 +1,5 @@
+{
+  "projectInfo": {"name":"app","groupID":"scafixfixture.a41","artifactID":"app","version":"1.0.0","reportDate":"2026-01-01T00:00:00Z"},
+  "scanInfo": {"engineVersion":"fixture"},
+  "dependencies": [{"fileName":"library-1.0.0.pom","groupId":"scafixfixture.a41","artifactId":"library","version":"1.0.0","vulnerabilities":[{"name":"CVE-2026-1041","severity":"HIGH","cvssv3":{"baseScore":7.5}}]}]
+}

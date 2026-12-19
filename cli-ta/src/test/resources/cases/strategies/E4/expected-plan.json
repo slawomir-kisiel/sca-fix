@@ -1,0 +1,29 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : { "groupId" : "scafixfixture.e4", "artifactId" : "app", "version" : "1.0.0", "pomPath" : "pom.xml" },
+    "artifact" : { "groupId" : "scafixfixture.e4", "artifactId" : "library-a" },
+    "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_PROPERTY", "finding" : null,
+    "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
+    "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_PROPERTY", "affectedLibraries" : "scafixfixture.e4:library-a:1.0.0,scafixfixture.e4:library-b:1.0.0", "localPropertyValue" : "1.0.0", "affectedDependencies" : "scafixfixture.e4:library-a,scafixfixture.e4:library-b", "targetElements" : "/project/properties/shared.version" },
+    "errorMessage" : null
+  }, {
+    "project" : { "groupId" : "scafixfixture.e4", "artifactId" : "app", "version" : "1.0.0", "pomPath" : "pom.xml" },
+    "artifact" : { "groupId" : "scafixfixture.e4", "artifactId" : "library-a" },
+    "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT", "finding" : null,
+    "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
+    "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_DEPENDENCY_MANAGEMENT", "affectedLibraries" : "scafixfixture.e4:library-a:1.0.0", "sourceCoordinates" : "scafixfixture.e4.external:shared-parent:1.0.0", "targetElements" : "/project/dependencyManagement/dependencies/dependency" },
+    "errorMessage" : null
+  }, {
+    "project" : { "groupId" : "scafixfixture.e4", "artifactId" : "app", "version" : "1.0.0", "pomPath" : "pom.xml" },
+    "artifact" : { "groupId" : "scafixfixture.e4", "artifactId" : "library-b" },
+    "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT", "finding" : null,
+    "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
+    "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_DEPENDENCY_MANAGEMENT", "affectedLibraries" : "scafixfixture.e4:library-b:1.0.0", "sourceCoordinates" : "scafixfixture.e4.external:shared-parent:1.0.0", "targetElements" : "/project/dependencyManagement/dependencies/dependency" },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ { "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT", "message" : "projectId=scafixfixture.e4:app:1.0.0 property=shared.version versionBefore=1.0.0 versionAfter=1.0.0 strategy=REMOVE_PROPERTY" } ],
+  "errors" : [ ], "status" : "PLANNED"
+}

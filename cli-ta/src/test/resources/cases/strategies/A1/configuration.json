@@ -1,0 +1,6 @@
+{
+  "reportSource": "file",
+  "updateLevel": "MINOR",
+  "overrideReview": true,
+  "projects": ["*"]
+}

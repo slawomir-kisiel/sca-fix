@@ -167,14 +167,14 @@ public final class PlanningStrategyResolver {
         return switch (strategy) {
             case DIRECT_DEPENDENCY -> List.of("/project/dependencies/dependency/version");
             case DEPENDENCY_MANAGEMENT -> List.of("/project/dependencyManagement/dependencies/dependency/version");
+            case REMOVE_VERSION -> List.of("/project/dependencies/dependency/version");
+            case REMOVE_DEPENDENCY_MANAGEMENT -> List.of("/project/dependencyManagement/dependencies/dependency");
             case PROPERTY, PARENT_PROPERTY_OVERRIDE, REMOVE_PROPERTY ->
                     List.of("/project/properties/" + propertyName);
             case CVE_OVERRIDE -> List.of("/project/dependencyManagement/dependencies/dependency",
                     "/project/properties/" + propertyName);
             case UPGRADE_PARENT -> List.of("/project/parent/version");
             case UPGRADE_EXT_PARENT -> List.of("/project/parent/version");
-            case REMOVE_CVE_OVERRIDE -> List.of("/project/dependencyManagement/dependencies/dependency",
-                    "/project/properties/" + propertyName);
         };
     }
 

@@ -3,12 +3,12 @@
   <groupId>scafixfixture.local</groupId>
   <artifactId>app</artifactId>
   <version>1.0.0</version>
-  <properties><library.major>1</library.major><library.minor>2</library.minor></properties>
+  <properties><library.major>1</library.major><library.minor>2</library.minor><library.patch>0</library.patch></properties>
   <dependencies>
     <dependency>
       <groupId>scafixfixture.vulnerable</groupId>
       <artifactId>vulnerable-library</artifactId>
-      <version>${library.major}.${library.minor}</version>
+      <version>${library.major}.${library.minor}.${library.patch}</version>
       <type>pom</type>
     </dependency>
   </dependencies>

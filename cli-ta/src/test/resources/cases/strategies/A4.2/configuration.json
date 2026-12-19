@@ -1,0 +1,7 @@
+{
+  "reportSource": "file",
+  "updateLevel": "MINOR",
+  "overrideReview": true,
+  "projects": ["*"],
+  "versionPatterns": ["scafixfixture.a42:library:1\\..*"]
+}

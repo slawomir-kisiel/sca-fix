@@ -44,10 +44,10 @@ public final class PlanDocumentValidator {
             text(item.baseCommitSha(), item.itemId() + ".baseCommitSha");
             if (item.status() != null && !ITEM_STATUSES.contains(item.status().toUpperCase()))
                 fail(item.itemId() + ": unsupported item status: " + item.status());
-            String changeKey = item.project().pomPath() + "|" + item.artifact().groupId()
-                    + ":" + item.artifact().artifactId();
-            String previous = changes.putIfAbsent(changeKey, item.targetVersion());
-            if (previous != null && !previous.equals(item.targetVersion()))
+            String changeKey = PlanChangeKey.forItem(item);
+            String changeValue = item.targetVersion() + "|" + item.strategy().toUpperCase();
+            String previous = changes.putIfAbsent(changeKey, changeValue);
+            if (previous != null && !previous.equals(changeValue))
                 fail(item.itemId() + ": conflicting changes for " + changeKey);
         }
     }

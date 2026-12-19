@@ -76,6 +76,24 @@ public final class PlanningService {
                 rejectRules);
     }
 
+    public PlanningOverrideReviewResult reviewOverrides(List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, Path repository,
+            String commitSha, UpdateLevel updateLevel, UpdateLevelPatternRules patternRules,
+            RejectPatternRules rejectRules, CustomUpdateLevelRules customRules) {
+        return overrideReviewer.review(projects, trees, versions, repository, commitSha, updateLevel, patternRules,
+                rejectRules, customRules);
+    }
+
+    /** Runs override review in a caller-owned source transaction. */
+    public PlanningOverrideReviewResult reviewOverrides(List<PlanningProject> projects, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, Path repository,
+            String commitSha, UpdateLevel updateLevel, UpdateLevelPatternRules patternRules,
+            RejectPatternRules rejectRules, CustomUpdateLevelRules customRules,
+            PlanningSourceTransaction transaction) {
+        return overrideReviewer.review(projects, trees, versions, repository, commitSha, updateLevel, patternRules,
+                rejectRules, customRules, transaction);
+    }
+
     public PlanningOverrideReviewer overrideReviewer() { return overrideReviewer; }
 
     public AutomaticPlanningResult plan(CanonicalScanReport report, CorrelationResult correlation,
@@ -141,14 +159,22 @@ public final class PlanningService {
         Map<String, List<VersionCacheDocument.VersionEntry>> versions = versionCatalog.versions();
         List<PlanningProject> projectList = projects == null ? List.of() : List.copyOf(projects);
         UpdateLevel level = updateLevel == null ? UpdateLevel.MINOR : updateLevel;
+        PlanningOverrideReviewResult review = overrideReview
+                ? (reviewedOverrides == null
+                        ? reviewOverrides(projectList, trees, versions, repository, commitSha,
+                                cveOverrideUpdateLevel, cveOverridePatternRules, cveOverrideRejectRules)
+                        : reviewedOverrides)
+                : new PlanningOverrideReviewResult(List.of(), List.of(), List.of(), List.of());
         CandidateBuildResult initial = candidates.build(report, correlation, projectList, versionCatalog,
                 repository, level, cveOverrideUpdateLevel, ambiguousStrategy, customRules, cveOverrideCustomRules,
                 patternRules, cveOverridePatternRules, rejectRules, cveOverrideRejectRules);
         StrategyResolution initialResolution = resolve(initial.candidates(), projectList, repository, versions,
                 level, parentOverrideStrategy, true, customRules, patternRules, managedExternalProjects);
-        List<PlanIssue> warnings = new ArrayList<>(initial.warnings());
+        List<PlanIssue> warnings = new ArrayList<>(review.warnings());
+        warnings.addAll(initial.warnings());
         warnings.addAll(initialResolution.warnings());
-        List<PlanIssue> errors = new ArrayList<>(initialResolution.errors());
+        List<PlanIssue> errors = new ArrayList<>(review.errors());
+        errors.addAll(initialResolution.errors());
         List<StrategyDecision> decisions = initialResolution.decisions();
 
         DirectPlanningResult directPlanning = planDirectTransitiveFallback(initial.candidates(), decisions, trees,
@@ -190,15 +216,7 @@ public final class PlanningService {
             if (!simulation.successful()) decisions = List.of();
         }
 
-        if (overrideReview) {
-            PlanningOverrideReviewResult review = reviewedOverrides == null
-                    ? reviewOverrides(projectList, trees, versions, repository, commitSha, cveOverrideUpdateLevel,
-                            cveOverridePatternRules, cveOverrideRejectRules)
-                    : reviewedOverrides;
-            decisions = concat(decisions, review.decisions());
-            warnings.addAll(review.warnings());
-            errors.addAll(review.errors());
-        }
+        decisions = concat(review.decisions(), withoutSupersededDecisions(decisions, review.decisions()));
 
         int findings = report == null ? 0 : report.cves().size();
         int libraryGroups = report == null ? 0 : report.vulnerableLibraries().size();
@@ -297,8 +315,7 @@ public final class PlanningService {
                     customRules, patternRules, managedExternalProjects, built.candidates());
             StrategyResolution resolved = strategies.resolve(directCandidate, context);
             resolved.decisions().stream().filter(item -> item.strategy() != PlanningStrategy.CVE_OVERRIDE
-                    && item.strategy() != PlanningStrategy.UPGRADE_EXT_PARENT
-                    && item.strategy() != PlanningStrategy.REMOVE_CVE_OVERRIDE).forEach(directDecisions::add);
+                    && item.strategy() != PlanningStrategy.UPGRADE_EXT_PARENT).forEach(directDecisions::add);
         }
         if (directDecisions.isEmpty()) return null;
         if (directDecisions.stream().anyMatch(item -> !item.targetProject().editable())) return null;
@@ -371,5 +388,36 @@ public final class PlanningService {
         List<StrategyDecision> result = new ArrayList<>(left);
         result.addAll(right);
         return List.copyOf(result);
+    }
+
+    private static List<StrategyDecision> withoutSupersededDecisions(List<StrategyDecision> decisions,
+            List<StrategyDecision> reviewDecisions) {
+        if (reviewDecisions == null || reviewDecisions.isEmpty()) return decisions == null ? List.of() : decisions;
+        return (decisions == null ? List.<StrategyDecision>of() : decisions).stream()
+                .filter(decision -> reviewDecisions.stream().noneMatch(review -> supersedes(review, decision)))
+                .toList();
+    }
+
+    private static boolean supersedes(StrategyDecision review, StrategyDecision candidate) {
+        if (review.targetProject() == null || candidate.targetProject() == null
+                || !review.targetProject().pomPath().toAbsolutePath().normalize()
+                        .equals(candidate.targetProject().pomPath().toAbsolutePath().normalize())) return false;
+        if (review.strategy() == PlanningStrategy.REMOVE_PROPERTY) {
+            return candidate.propertyName() != null
+                    && java.util.Objects.equals(review.propertyName(), candidate.propertyName());
+        }
+        if (review.strategy() == PlanningStrategy.REMOVE_DEPENDENCY_MANAGEMENT) {
+            return candidate.artifact() != null && review.artifact() != null
+                    && candidate.artifact().groupId().equals(review.artifact().groupId())
+                    && candidate.artifact().artifactId().equals(review.artifact().artifactId())
+                    && (candidate.strategy() == PlanningStrategy.DEPENDENCY_MANAGEMENT
+                        || candidate.strategy() == PlanningStrategy.CVE_OVERRIDE);
+        }
+        if (review.strategy() == PlanningStrategy.REMOVE_VERSION) {
+            return candidate.artifact() != null && review.artifact() != null
+                    && candidate.artifact().groupId().equals(review.artifact().groupId())
+                    && candidate.artifact().artifactId().equals(review.artifact().artifactId());
+        }
+        return false;
     }
 }

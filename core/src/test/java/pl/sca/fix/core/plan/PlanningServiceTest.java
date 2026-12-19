@@ -134,7 +134,7 @@ class PlanningServiceTest {
     }
 
     @Test
-    void assemblerReportsConflictingTargetsForOnePhysicalProperty() throws Exception {
+    void assemblerSkipsConflictingTargetsAndReportsWarningForOnePhysicalProperty() throws Exception {
         PlanningProject project = directProject(List.of(library("org.example", "lib", "1.0", "CVE-2026-0001")));
         StrategyDecision first = propertyDecision(project, "1.1");
         StrategyDecision second = propertyDecision(project, "1.2");
@@ -142,10 +142,18 @@ class PlanningServiceTest {
         PlanDocument plan = new PlanningPlanAssembler().assemble(List.of(first, second), List.of(), List.of(),
                 repository, COMMIT, UpdateLevel.MINOR, 1, 1, 1, 0).plan();
 
-        assertEquals(2, plan.items().size());
-        assertTrue(plan.items().stream().allMatch(item -> item.errors().stream()
-                .anyMatch(issue -> issue.reason().equals("PLAN_CHANGE_CONFLICT"))));
-        assertEquals("PLAN_CHANGE_CONFLICT", plan.errors().get(0).reason());
+        assertTrue(plan.items().isEmpty());
+        assertTrue(plan.errors().isEmpty());
+        assertEquals(1, plan.warnings().stream()
+                .filter(issue -> issue.reason().equals("PLAN_CHANGE_CONFLICT")).count());
+        String warning = plan.warnings().stream()
+                .filter(issue -> issue.reason().equals("PLAN_CHANGE_CONFLICT"))
+                .findFirst().orElseThrow().message();
+        assertTrue(warning.contains("library=org.example:lib"));
+        assertTrue(warning.contains("pomPaths=[pom.xml]"));
+        assertTrue(warning.contains("currentVersions=[1.0]"));
+        assertTrue(warning.contains("targetVersions=[1.1,1.2]"));
+        assertTrue(warning.contains("strategies=[PROPERTY]"));
     }
 
     private PlanningService planner() {

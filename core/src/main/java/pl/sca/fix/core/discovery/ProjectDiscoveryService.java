@@ -13,6 +13,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.model.ArtifactCoordinate;
 import pl.sca.fix.core.model.ProjectModel;
 import pl.sca.fix.core.model.ProjectScope;
@@ -21,6 +23,8 @@ import pl.sca.fix.core.port.GitPort;
 
 /** Discovers deterministic Maven project scope from Git-visible POM files. */
 public final class ProjectDiscoveryService {
+    private static final Logger LOG = LoggerFactory.getLogger(ProjectDiscoveryService.class);
+    private static final int PARSING_PROGRESS_INTERVAL = 10;
     private final GitPort git;
     private final MavenPomParser parser;
 
@@ -31,14 +35,31 @@ public final class ProjectDiscoveryService {
 
     public ProjectDiscoveryResult discover(ProjectDiscoveryRequest request) {
         Path root = request.repositoryRoot();
-        List<Path> pomPaths = visiblePomPaths(root);
+        long discoveryStarted = System.nanoTime();
+        LOG.info("Starting repository file discovery repository={} selectors={}", root, request.selectors());
+        long gitStarted = System.nanoTime();
+        List<Path> trackedFiles = git.trackedFiles(root);
+        LOG.info("Git file discovery completed repository={} trackedFiles={} elapsedMs={}",
+                root, trackedFiles.size(), elapsedMillis(gitStarted));
+
+        List<Path> pomPaths = visiblePomPaths(root, trackedFiles);
+        LOG.info("Maven POM discovery completed repository={} pomCount={} elapsedMs={}",
+                root, pomPaths.size(), elapsedMillis(discoveryStarted));
         if (pomPaths.isEmpty()) {
             throw new ProjectDiscoveryException("No tracked pom.xml found in repository: " + root);
         }
 
+        LOG.info("Starting Maven project parsing repository={} pomCount={} selectors={}",
+                root, pomPaths.size(), request.selectors());
         Map<Path, PomDescriptor> descriptors = new LinkedHashMap<>();
-        for (Path pomPath : pomPaths) {
+        for (int index = 0; index < pomPaths.size(); index++) {
+            Path pomPath = pomPaths.get(index);
             descriptors.put(pomPath, parser.parse(root, pomPath));
+            int parsed = index + 1;
+            if (parsed == 1 || parsed % PARSING_PROGRESS_INTERVAL == 0 || parsed == pomPaths.size()) {
+                LOG.info("Maven POM parsing progress={}/{} pomPath={} elapsedMs={}",
+                        parsed, pomPaths.size(), pomPath, elapsedMillis(discoveryStarted));
+            }
         }
 
         Map<Path, ArtifactCoordinate> resolved = new HashMap<>();
@@ -47,6 +68,9 @@ public final class ProjectDiscoveryService {
                 .map(path -> toProject(path, descriptors, resolved, new ArrayDeque<>()))
                 .sorted(Comparator.comparing(ProjectModel::pomPath))
                 .toList();
+        selected.forEach(project -> LOG.info("Accepted Maven project projectId={} pomPath={} packaging={}",
+                project.coordinate().groupId() + ":" + project.coordinate().artifactId() + ":"
+                        + project.coordinate().version(), project.pomPath(), project.packaging()));
         ensureUniqueCoordinates(selected);
         return new ProjectDiscoveryResult(selected, new ProjectScope(selected, selected), descriptors);
     }
@@ -88,15 +112,19 @@ public final class ProjectDiscoveryService {
         }
     }
 
-    private List<Path> visiblePomPaths(Path root) {
+    private List<Path> visiblePomPaths(Path root, List<Path> trackedFiles) {
         Set<Path> unique = new HashSet<>();
-        for (Path candidate : git.trackedFiles(root)) {
+        for (Path candidate : trackedFiles) {
             Path relative = relativePath(root, candidate);
             if (relative.getFileName() != null && "pom.xml".equals(relative.getFileName().toString())) {
                 unique.add(relative);
             }
         }
         return unique.stream().sorted().toList();
+    }
+
+    private static long elapsedMillis(long started) {
+        return (System.nanoTime() - started) / 1_000_000L;
     }
 
     private List<Path> selectPaths(ProjectDiscoveryRequest request,

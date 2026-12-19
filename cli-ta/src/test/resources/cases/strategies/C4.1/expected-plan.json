@@ -1,0 +1,6 @@
+{
+  "schemaVersion":1,"repository":{},"updateLevel":"MINOR","items":[
+    {"project":{"groupId":"scafixfixture.c41","artifactId":"parent-x","version":"1.0.0","pomPath":"parent-x/pom.xml"},"artifact":{"groupId":"scafixfixture.c41","artifactId":"library-a"},"currentVersion":"1.0.0","targetVersion":"1.1.0","strategy":"REMOVE_DEPENDENCY_MANAGEMENT","finding":null,"status":"PLANNED","warnings":[],"errors":[],"details":{"operation":"REMOVE_DEPENDENCY_MANAGEMENT","affectedLibraries":"scafixfixture.c41:library-a:1.0.0","sourceCoordinates":"scafixfixture.c41:parent-y:1.0.0","targetElements":"/project/dependencyManagement/dependencies/dependency"},"errorMessage":null}
+  ],
+  "warnings":[],"errors":[],"status":"PLANNED"
+}

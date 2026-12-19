@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "repository": {},
+  "updateLevel": "MINOR",
+  "items": [
+    {
+      "project": {"groupId":"scafixfixture.g1","artifactId":"bom","version":"1.0.0","pomPath":"bom/pom.xml"},
+      "artifact": {"groupId":"scafixfixture.g1","artifactId":"v2"},
+      "currentVersion":"2.0.0","targetVersion":"2.0.2","strategy":"PROPERTY",
+      "finding":{"identifier":"CVE-2026-G1-V2","source":"CANONICAL_REPORT","occurrencePathId":"scafixfixture.g1:app-child:1.0.0/2"},
+      "pomSha256":"ignored","status":"PLANNED","warnings":[],"errors":[],
+      "details":{"sourceSection":"DEPENDENCY_MANAGEMENT","sourceCoordinates":"scafixfixture.g1:bom","sourcePomPath":"bom/pom.xml","propertyName":"v2.version","versionExpression":"${v2.version}","affectedLibraries":"scafixfixture.g1:v2:2.0.0","affectedCves":"CVE-2026-G1-V2","occurrencePaths":"scafixfixture.g1:app-child:1.0.0/2","sourceOwnership":"LOCAL_REPOSITORY","propertyOwnership":"LOCAL_REPOSITORY","targetElements":"/project/properties/v2.version"},"errorMessage":null
+    },
+    {
+      "project": {"groupId":"scafixfixture.g1","artifactId":"p","version":"1.0.0","pomPath":"p/pom.xml"},
+      "artifact": {"groupId":"scafixfixture.g1","artifactId":"v1"},
+      "currentVersion":"1.0.1","targetVersion":"1.0.2","strategy":"CVE_OVERRIDE",
+      "finding":{"identifier":"CVE-2026-G1-V1","source":"CANONICAL_REPORT","occurrencePathId":"scafixfixture.g1:app-child:1.0.0/1"},
+      "pomSha256":"ignored","status":"PLANNED","warnings":[],"errors":[],
+      "details":{"sourceSection":"DEPENDENCIES","sourceCoordinates":"scafixfixture.g1:ext-p","versionExpression":"1.0.1","affectedLibraries":"scafixfixture.g1:v1:1.0.1","affectedCves":"CVE-2026-G1-V1","occurrencePaths":"scafixfixture.g1:app-child:1.0.0/1","sourceOwnership":"FOREIGN_PROJECT","propertyOwnership":"UNKNOWN","targetElements":"/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.g1.v1","propertyName":"cve-override.scafixfixture.g1.v1"},"errorMessage":null
+    },
+    {
+      "project": {"groupId":"scafixfixture.g1","artifactId":"p","version":"1.0.0","pomPath":"p/pom.xml"},
+      "artifact": {"groupId":"scafixfixture.g1","artifactId":"v3"},
+      "currentVersion":"3.0.0","targetVersion":"3.0.2","strategy":"CVE_OVERRIDE",
+      "finding":{"identifier":"CVE-2026-G1-V3","source":"CANONICAL_REPORT","occurrencePathId":"scafixfixture.g1:app-child:1.0.0/0"},
+      "pomSha256":{"matches":"[0-9a-f]{64}"},"status":"PLANNED","warnings":[],"errors":[],
+      "details":{"sourceSection":"DEPENDENCIES","sourceCoordinates":"scafixfixture.g1:ext-bom","versionExpression":"3.0.0","affectedLibraries":"scafixfixture.g1:v3:3.0.0","affectedCves":"CVE-2026-G1-V3","occurrencePaths":"scafixfixture.g1:app-child:1.0.0/0","sourceOwnership":"FOREIGN_PROJECT","propertyOwnership":"UNKNOWN","targetElements":"/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.g1.v3","propertyName":"cve-override.scafixfixture.g1.v3"},"errorMessage":null
+    },
+    {
+      "project": {"groupId":"scafixfixture.g1","artifactId":"app","version":"1.0.0","pomPath":"app/pom.xml"},
+      "artifact": {"groupId":"scafixfixture.g1","artifactId":"v4"},
+      "currentVersion":"4.0.0","targetVersion":"4.0.2","strategy":"PROPERTY","finding":null,
+      "pomSha256":"ignored","status":"PLANNED","warnings":[],"errors":[],
+      "details":{"planningMode":"UPDATE_ALL","affectedLibraries":"scafixfixture.g1:v4","propertyName":"v4.version","sourceSection":"DEPENDENCIES","targetElements":"/project/properties/v4.version"},"errorMessage":null
+    }
+  ],
+  "warnings":[{"reason":"LOCAL_PROJECT_LITERAL_VERSION","message":"pom=p\\pom.xml dependency=scafixfixture.g1:bom version=1.0.0"}],
+  "errors":[],"status":"PLANNED"
+}

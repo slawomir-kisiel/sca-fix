@@ -195,6 +195,47 @@ class PlanApplyServiceTest {
         assertTrue(updated.contains("<other.version>2.0.0</other.version>"));
     }
 
+    @Test
+    void skipsPropertyWhenTargetLocationAlreadyReached() throws Exception {
+        Path pom = write("pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <properties><a.version>1.0.1</a.version></properties>
+                </project>
+                """);
+        String before = Files.readString(pom);
+        PlanItem item = new PlanItem("property-already-reached",
+                new PlanProject("g", "app", "1.0.0", "pom.xml"), new PlanArtifact("g", "a"),
+                "1.0.0", "1.0.1", "PROPERTY", null, new NioFileSystemAdapter().sha256(pom), "commit",
+                "PLANNED", List.of(), List.of(), Map.of("propertyName", "a.version"));
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("SKIPPED", result.plan().items().get(0).status());
+        assertEquals(1, result.summary().skipped());
+        assertEquals(0, result.summary().applied());
+        assertTrue(result.plan().items().get(0).errorMessage().contains("actual=1.0.1"));
+        assertEquals(before, Files.readString(pom));
+    }
+
+    @Test
+    void appliesUsingActualLowerVersionWhenPlanIsStale() throws Exception {
+        Path pom = write("pom.xml", """
+                <project>
+                  <modelVersion>4.0.0</modelVersion>
+                  <dependencies>
+                    <dependency><groupId>g</groupId><artifactId>a</artifactId><version>1.0.0</version></dependency>
+                  </dependencies>
+                </project>
+                """);
+        PlanItem item = item("stale", "pom.xml", "a", "0.9.0", "1.0.1", pom);
+
+        PlanApplyResult result = service().apply(request(List.of(item), false, false));
+
+        assertEquals("APPLIED", result.plan().items().get(0).status());
+        assertTrue(Files.readString(pom).contains("<version>1.0.1</version>"));
+    }
+
     private PlanApplyService service() { return service(true); }
 
     private PlanApplyService service(boolean clean) {

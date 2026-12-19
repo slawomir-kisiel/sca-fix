@@ -1,0 +1,6 @@
+{
+  "reportSource": "file",
+  "updateLevel": "PATCH",
+  "overrideReview": true,
+  "projects": ["*"]
+}

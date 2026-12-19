@@ -9,7 +9,7 @@
 ```text
 sca-fix-cli <komenda> [opcje]
 
-sca-fix-cli scan [--continue ID | --restart ID] [opcje]
+sca-fix-cli scan [--continue ID | --restart ID] [--repair] [opcje]
 sca-fix-cli override-review [opcje]
 sca-fix-cli apply (--plan PLIK | --workspace ID) [opcje]
 ```
@@ -44,15 +44,59 @@ sca-fix-cli scan --repository ./checkout --update-all \
 sca-fix-cli scan --repository ./checkout --update-all --apply --commit
 ```
 
-Bez raportu wykonywane jest wyłącznie planowanie `UPDATE_ALL`; z raportem po tym
-etapie uruchamiane jest również zwykłe planowanie podatności. Przed planowaniem
-raportu zmiany są walidowane na tymczasowych kopiach POM-ów, a bez `--apply`
-checkout pozostaje niezmieniony. Aktualizacje lokalnych projektów, parentów i
-BOM-ów są pomijane. W `config.json` odpowiednikiem parametru jest `updateAll: true`.
+Bez raportu wykonywane jest wyłącznie planowanie `UPDATE_ALL`; z raportem najpierw
+uruchamiane jest zwykłe planowanie podatności na stanie źródłowym, a dopiero potem
+etap `UPDATE_ALL`. Zmiany `UPDATE_ALL` są walidowane na tymczasowych kopiach POM-ów,
+a bez `--apply` checkout pozostaje niezmieniony. Aktualizacje lokalnych projektów,
+parentów i BOM-ów są pomijane. W `config.json` odpowiednikiem parametru jest
+`updateAll: true`.
+
+Jeśli poprzednie wykonanie zostało przerwane po utworzeniu kopii bezpieczeństwa
+POM-u, nowy pipeline nie rozpocznie pracy, dopóki stan repozytorium nie zostanie
+naprawiony. Służy do tego `--repair`:
+
+```bash
+sca-fix-cli scan --repository ./checkout --repair
+```
+
+Opcja działa wyłącznie z komendą `scan` i jest wykonywana przed pierwszym etapem
+pipeline. CLI wyszukuje w repozytorium pliki z przyrostkiem `.scafix-backup`,
+przywraca z nich odpowiadające pliki źródłowe, a następnie usuwa wykorzystane
+kopie. Po udanej naprawie CLI kontynuuje wykonanie i uruchamia zwykły skan na
+naprawionych źródłach. Dzięki temu `--repair` można dodawać profilaktycznie do
+wywołań `scan`. Jeśli takie kopie istnieją i `--repair` nie został podany, CLI
+kończy się błędem oraz wskazuje konieczność uruchomienia `scan --repair`.
 
 ### `override-review`
 
-Uruchamia Discovery, analizę Maven i przegląd właściwości `cve-override.*` oraz powiązanych lokalnych properties. Nie przyjmuje `--report-source` ani `--report-input`.
+Uruchamia Discovery, analizę Maven i przegląd lokalnych nadpisań bez raportu
+podatności. Nie przyjmuje `--report-source` ani `--report-input`.
+
+Przegląd analizuje kolejno lokalne elementy, które mogą być redundantne względem
+parenta lub importowanego BOM-u:
+
+- `REMOVE_VERSION` usuwa lokalną wersję dependency, jeżeli równoważny
+  `dependencyManagement` nadal zapewnia wersję równą lub nowszą;
+- `REMOVE_DEPENDENCY_MANAGEMENT` usuwa lokalny wpis management, jeżeli po jego
+  usunięciu Maven odziedziczy równoważny wpis z parenta albo BOM-u;
+- `REMOVE_PROPERTY` usuwa property, jeżeli po jej usunięciu wszystkie zależności
+  korzystające z tej konkretnej deklaracji nadal otrzymują wersje równą lub
+  nowszą od bazowych.
+
+Każda próba jest wykonywana na tymczasowej kopii POM-u. Zaakceptowane próby są
+łączone w jeden sandbox, więc późniejsze decyzje widzą wcześniejsze uproszczenia.
+Po zakończeniu oryginalne POM-y są przywracane, a zaakceptowane operacje trafiają
+do `plan.json`. Mechanizm nie tworzy już `REMOVE_CVE_OVERRIDE`; override CVE jest
+upraszczany przez `REMOVE_DEPENDENCY_MANAGEMENT` i ewentualnie
+`REMOVE_PROPERTY`.
+
+Przykład pełnego przeglądu:
+
+```text
+sca-fix-cli override-review --repository ./checkout --projects com.example:service
+```
+
+Ten sam przegląd można dołączyć do zwykłego skanu przez `--override-review`.
 
 ### `apply`
 
@@ -140,6 +184,14 @@ Przed `apply` warto wykonać restore, a po zastosowaniu planu uruchomić restore
 
 `--no-ignore-local-changes`
 : Jawnie wyłącza ignorowanie lokalnych zmian.
+
+`--repair`
+: Dostępne wyłącznie dla `scan`. Przed startem pipeline przywraca pliki źródłowe
+  z pozostawionych po przerwanym lub błędnym przebiegu kopii `*.scafix-backup`,
+  a następnie usuwa te kopie. Po naprawie ten sam proces kontynuuje zwykły
+  `scan`, również wtedy, gdy nie znaleziono żadnych kopii. Dzięki temu parametr
+  może być używany profilaktycznie. Jeżeli kopie istnieją bez podania
+  `--repair`, CLI przerywa działanie i wskazuje tę opcję.
 
 `--verbose`
 : Wypisuje szczegółowe informacje, w tym polecenia zewnętrzne, ich wyjście i stack trace wyjątków.

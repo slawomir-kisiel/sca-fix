@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <parent><groupId>scafixfixture.b43</groupId><artifactId>parent</artifactId><version>1.0.0</version><relativePath>../pom.xml</relativePath></parent>
+  <artifactId>app</artifactId>
+  <properties><a.version>1.0.0</a.version></properties>
+  <dependencyManagement><dependencies>
+    <dependency><groupId>scafixfixture.b43</groupId><artifactId>library</artifactId><version>${a.version}</version><type>pom</type></dependency>
+  </dependencies></dependencyManagement>
+  <dependencies><dependency><groupId>scafixfixture.b43</groupId><artifactId>library</artifactId><type>pom</type></dependency></dependencies>
+</project>

@@ -1,0 +1,70 @@
+{
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.a7",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.a7",
+      "artifactId" : "library"
+    },
+    "currentVersion" : "1.0.0",
+    "targetVersion" : "1.1.0",
+    "strategy" : "PROPERTY",
+    "finding" : {
+      "identifier" : "CVE-2026-1070",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "scafixfixture.a7:app:1.0.0/0"
+    },
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "sourceSection" : "DEPENDENCIES",
+      "sourceCoordinates" : "scafixfixture.a7:app",
+      "sourcePomPath" : "pom.xml",
+      "propertyName" : "a.version",
+      "versionExpression" : "${a.version}",
+      "affectedLibraries" : "scafixfixture.a7:library:1.0.0,scafixfixture.a7:library:1.1.0",
+      "affectedCves" : "CVE-2026-1070",
+      "occurrencePaths" : "scafixfixture.a7:app:1.0.0/0",
+      "sourceOwnership" : "ANALYZED_PROJECT",
+      "propertyOwnership" : "ANALYZED_PROJECT",
+      "targetElements" : "/project/properties/a.version"
+    },
+    "errorMessage" : null
+  }, {
+    "project" : {
+      "groupId" : "scafixfixture.a7",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.a7",
+      "artifactId" : "library"
+    },
+    "currentVersion" : "${a.version}",
+    "targetVersion" : "1.1.0",
+    "strategy" : "REMOVE_VERSION",
+    "pomSha256" : { "matches" : "[0-9a-f]{64}" },
+    "finding" : null,
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "operation" : "REMOVE",
+      "affectedLibraries" : "scafixfixture.a7:library:${a.version}",
+      "targetElements" : "/project/dependencies/dependency/version"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ ],
+  "errors" : [ ],
+  "status" : "PLANNED"
+}

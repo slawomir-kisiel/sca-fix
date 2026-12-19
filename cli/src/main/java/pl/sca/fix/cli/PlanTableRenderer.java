@@ -30,6 +30,8 @@ public final class PlanTableRenderer {
             case MAVEN_ANALYSIS -> "Generates effective POMs and dependency trees";
             case REPORT -> "Loads and normalizes the security report";
             case CORRELATION -> "Matches findings with dependency tree occurrences";
+            case COMPACTING -> "Compacts compatible PlanItems and selects final targets";
+            case UPDATE_ALL -> "Plans updates of direct dependencies, parents and imported BOMs";
             case OVERRIDE_REVIEW -> "Checks whether CVE overrides are still necessary";
             case PLANNING -> "Builds PlanItems with recommended dependency updates";
             case APPLY -> "Applies selected plan changes to source POM files";

@@ -34,7 +34,7 @@ public final class PlanningPlanAssembler {
                 allErrors.add(new PlanIssue("PLAN_TARGET_OUTSIDE_REPOSITORY", "pomPath=" + path));
                 continue;
             }
-            grouped.computeIfAbsent(physicalKey(decision), ignored -> new ArrayList<>()).add(decision);
+            grouped.computeIfAbsent(PlanChangeKey.forDecision(decision), ignored -> new ArrayList<>()).add(decision);
             allWarnings.addAll(decision.warnings());
         }
 
@@ -46,17 +46,7 @@ public final class PlanningPlanAssembler {
             Set<String> currentVersions = group.stream().map(item -> String.valueOf(item.currentVersion()))
                     .collect(java.util.stream.Collectors.toCollection(LinkedHashSet::new));
             if (targets.size() > 1 || currentVersions.size() > 1) {
-                List<PlanItem> conflictingItems = new ArrayList<>();
-                for (StrategyDecision decision : group) {
-                    conflictingItems.add(toPlanItem(List.of(decision), root, commitSha));
-                }
-                String relatedItemIds = conflictingItems.stream().map(PlanItem::itemId)
-                        .collect(java.util.stream.Collectors.joining(","));
-                PlanIssue conflict = new PlanIssue("PLAN_CHANGE_CONFLICT", "source=" + entry.getKey()
-                        + " currentVersions=" + currentVersions + " targetVersions=" + targets
-                        + " relatedItemIds=" + relatedItemIds);
-                allErrors.add(conflict);
-                conflictingItems.forEach(item -> items.add(withErrors(item, List.of(conflict))));
+                allWarnings.add(conflictWarning(group, entry.getKey(), root, currentVersions, targets));
                 continue;
             }
             items.add(toPlanItem(group, root, commitSha));
@@ -90,10 +80,11 @@ public final class PlanningPlanAssembler {
         if (!first.targetElements().isEmpty()) details.put("targetElements", String.join(",", first.targetElements()));
         if (first.propertyName() != null) details.put("propertyName", first.propertyName());
         if (first.strategy() == PlanningStrategy.REMOVE_PROPERTY
-                || first.strategy() == PlanningStrategy.REMOVE_CVE_OVERRIDE) details.put("operation", first.strategy().name());
+                || first.strategy() == PlanningStrategy.REMOVE_DEPENDENCY_MANAGEMENT)
+            details.put("operation", first.strategy().name());
         String pomPath = repository.relativize(first.targetProject().pomPath().toAbsolutePath().normalize())
                 .toString().replace('\\', '/');
-        String identity = physicalKey(first) + "|" + first.currentVersion() + "|" + first.targetVersion();
+        String identity = PlanChangeKey.forDecision(first) + "|" + first.currentVersion() + "|" + first.targetVersion();
         String cve = cves.isEmpty() ? null : cves.get(0);
         String occurrence = group.stream().flatMap(item -> item.occurrences().stream())
                 .map(occurrenceItem -> occurrenceItem.pathId()).distinct().sorted().findFirst().orElse(null);
@@ -107,24 +98,49 @@ public final class PlanningPlanAssembler {
                 List.of(), details);
     }
 
-    private static PlanItem withErrors(PlanItem item, List<PlanIssue> errors) {
-        return new PlanItem(item.itemId(), item.project(), item.artifact(), item.currentVersion(), item.targetVersion(),
-                item.strategy(), item.finding(), item.pomSha256(), item.baseCommitSha(), item.status(),
-                item.warnings(), errors, item.details(), item.errorMessage());
+    private static PlanIssue conflictWarning(List<StrategyDecision> decisions, String source, Path repository,
+            Set<String> currentVersions, Set<String> targetVersions) {
+        String libraries = decisions.stream()
+                .map(decision -> decision.artifact().groupId() + ":" + decision.artifact().artifactId())
+                .distinct().sorted().collect(java.util.stream.Collectors.joining(","));
+        String pomPaths = decisions.stream().map(decision -> relativePomPath(decision, repository))
+                .distinct().sorted().collect(java.util.stream.Collectors.joining(","));
+        String projects = decisions.stream().map(StrategyDecision::targetProject)
+                .map(PlanningProject::projectId).distinct().sorted()
+                .collect(java.util.stream.Collectors.joining(","));
+        String strategies = decisions.stream().map(decision -> decision.strategy().name())
+                .distinct().sorted().collect(java.util.stream.Collectors.joining(","));
+        String occurrencePaths = decisions.stream().flatMap(decision -> decision.occurrences().stream())
+                .map(occurrence -> occurrence.pathId()).filter(path -> path != null && !path.isBlank())
+                .distinct().sorted().collect(java.util.stream.Collectors.joining(","));
+        String decisionIds = decisions.stream().map(decision -> decisionIdentity(decision, repository))
+                .distinct().sorted().collect(java.util.stream.Collectors.joining(","));
+        String message = "library=" + libraries
+                + " pomPaths=[" + pomPaths + "]"
+                + " projects=[" + projects + "]"
+                + " currentVersions=[" + sortedJoin(currentVersions) + "]"
+                + " targetVersions=[" + sortedJoin(targetVersions) + "]"
+                + " strategies=[" + strategies + "]"
+                + " occurrencePaths=[" + occurrencePaths + "]"
+                + " decisionIds=[" + decisionIds + "]"
+                + " source=" + source;
+        return new PlanIssue("PLAN_CHANGE_CONFLICT", message);
     }
 
-    private static String physicalKey(StrategyDecision decision) {
-        String pom = decision.targetProject() == null ? "?"
-                : decision.targetProject().pomPath().toAbsolutePath().normalize().toString();
-        String target = switch (decision.strategy()) {
-            case PROPERTY, PARENT_PROPERTY_OVERRIDE, REMOVE_PROPERTY -> "property:" + decision.propertyName();
-            case UPGRADE_PARENT, UPGRADE_EXT_PARENT -> "parent:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId()
-                    + ":" + String.join(",", decision.targetElements());
-            case DIRECT_DEPENDENCY -> "dependencies:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
-            case DEPENDENCY_MANAGEMENT -> "dependencyManagement:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
-            case CVE_OVERRIDE, REMOVE_CVE_OVERRIDE -> "cve-override:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
-        };
-        return pom + "|" + target;
+    private static String sortedJoin(Set<String> values) {
+        return values.stream().sorted().collect(java.util.stream.Collectors.joining(","));
+    }
+
+    private static String relativePomPath(StrategyDecision decision, Path repository) {
+        return repository.relativize(decision.targetProject().pomPath().toAbsolutePath().normalize())
+                .toString().replace('\\', '/');
+    }
+
+    private static String decisionIdentity(StrategyDecision decision, Path repository) {
+        return relativePomPath(decision, repository) + "|"
+                + decision.artifact().groupId() + ":" + decision.artifact().artifactId() + "|"
+                + decision.strategy().name() + "|" + decision.currentVersion() + "|"
+                + decision.targetVersion();
     }
 
     private static int strategyRank(String strategy) {
@@ -132,7 +148,12 @@ public final class PlanningPlanAssembler {
             case "UPGRADE_PARENT" -> 0;
             case "UPGRADE_EXT_PARENT" -> 1;
             case "PARENT_PROPERTY_OVERRIDE" -> 1;
-            default -> 2;
+            case "REMOVE_VERSION" -> 2;
+            case "REMOVE_PROPERTY" -> 3;
+            case "REMOVE_DEPENDENCY_MANAGEMENT" -> 4;
+            // Keep the established ordering among unrelated strategies while
+            // ensuring the cumulative OverrideReview operations run first.
+            default -> 5;
         };
     }
 

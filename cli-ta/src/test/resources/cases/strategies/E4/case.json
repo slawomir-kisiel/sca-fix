@@ -1,0 +1,5 @@
+{
+  "name": "E4 one property used by multiple management declarations",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json"
+}

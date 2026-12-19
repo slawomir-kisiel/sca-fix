@@ -1,0 +1,8 @@
+{
+  "schemaVersion":1,"repository":{},"updateLevel":"MINOR",
+  "items":[
+    {"project":{"groupId":"scafixfixture.b71","artifactId":"parent-a","version":"1.0.0","pomPath":"parent-a/pom.xml"},"artifact":{"groupId":"scafixfixture.b71","artifactId":"library-a"},"currentVersion":"1.0.0","targetVersion":"1.1.0","strategy":"REMOVE_PROPERTY","finding":null,"status":"PLANNED","warnings":[],"errors":[],"details":{"propertyName":"a.version","operation":"REMOVE_PROPERTY","affectedLibraries":"scafixfixture.b71:library-a:1.0.0","localPropertyValue":"1.0.0","affectedDependencies":"scafixfixture.b71:library-a","targetElements":"/project/properties/a.version"},"errorMessage":null}
+  ],
+  "warnings":[{"reason":"PARENT_PROPERTY_OVERRIDE_REDUNDANT","message":"projectId=scafixfixture.b71:parent-a:1.0.0 property=a.version versionBefore=1.0.0 versionAfter=1.1.0 strategy=REMOVE_PROPERTY"}],
+  "errors":[],"status":"PLANNED"
+}

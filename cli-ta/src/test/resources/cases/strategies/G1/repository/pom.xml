@@ -1,0 +1,13 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>scafixfixture.g1</groupId>
+  <artifactId>fixture-root</artifactId>
+  <version>1.0.0</version>
+  <packaging>pom</packaging>
+  <modules>
+    <module>p</module>
+    <module>bom</module>
+    <module>app</module>
+    <module>app-child</module>
+  </modules>
+</project>

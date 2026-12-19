@@ -58,7 +58,8 @@ public final class EffectivePomCache {
             EffectivePom.Metadata metadata = new EffectivePom.Metadata(
                     fileSystem.sha256(request.pomFile()), fileSystem.lastModified(request.pomFile()));
             EffectivePom model = new EffectivePom(metadata, parsed.groupId(), parsed.artifactId(), parsed.version(),
-                    parsed.parent(), parsed.dependencies(), parsed.dependencyManagement(), chain, parsed.repositories());
+                    parsed.properties(), parsed.parent(), parsed.dependencies(), parsed.dependencyManagement(),
+                    chain, parsed.repositories());
             CachePaths finalPaths = paths(request, model);
             fileSystem.writeAtomically(finalPaths.xml(), fileSystem.readBytes(temporaryXml));
             json.writeAtomically(finalPaths.json(), model);
@@ -74,8 +75,10 @@ public final class EffectivePomCache {
             if (!source.local() || source.pomPath() == null) continue;
             Path pom = repositoryRoot.resolve(source.pomPath()).normalize();
             if (!pom.startsWith(repositoryRoot) || !fileSystem.exists(pom)) return false;
+            // The content hash is authoritative.  A transactional simulation
+            // may restore identical POM content with a different filesystem
+            // timestamp; that must not cause a false cache miss.
             if (!source.hash().equals(fileSystem.sha256(pom))) return false;
-            if (!source.lastModified().equals(fileSystem.lastModified(pom))) return false;
         }
         return true;
     }

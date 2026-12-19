@@ -1,0 +1,8 @@
+{
+  "name": "G1",
+  "configuration": "configuration.json",
+  "expectedPlan": "expected-plan.json",
+  "applyExpectedRepository": "apply-expected",
+  "report": "report.json",
+  "repository": "repository"
+}

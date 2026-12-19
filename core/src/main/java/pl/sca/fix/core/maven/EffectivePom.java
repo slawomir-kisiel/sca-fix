@@ -15,6 +15,7 @@ public record EffectivePom(
         String groupId,
         String artifactId,
         String version,
+        Map<String, Property> properties,
         Dependency parent,
         List<Dependency> dependencies,
         List<Dependency> dependencyManagement,
@@ -28,6 +29,7 @@ public record EffectivePom(
         groupId = required(groupId, "groupId");
         artifactId = required(artifactId, "artifactId");
         version = required(version, "version");
+        properties = immutableMap(properties);
         dependencies = immutable(dependencies);
         dependencyManagement = immutable(dependencyManagement);
         pomChain = immutable(pomChain);
@@ -37,8 +39,16 @@ public record EffectivePom(
     public EffectivePom(Metadata metadata, String groupId, String artifactId, String version,
                         Dependency parent, List<Dependency> dependencies,
                         List<Dependency> dependencyManagement, List<PomSource> pomChain) {
-        this(metadata, groupId, artifactId, version, parent, dependencies, dependencyManagement,
+        this(metadata, groupId, artifactId, version, Map.of(), parent, dependencies, dependencyManagement,
                 pomChain, List.of());
+    }
+
+    public EffectivePom(Metadata metadata, String groupId, String artifactId, String version,
+                        Dependency parent, List<Dependency> dependencies,
+                        List<Dependency> dependencyManagement, List<PomSource> pomChain,
+                        List<MavenRepositorySpec> repositories) {
+        this(metadata, groupId, artifactId, version, Map.of(), parent, dependencies,
+                dependencyManagement, pomChain, repositories);
     }
 
     @JsonIgnore
@@ -58,6 +68,10 @@ public record EffectivePom(
 
     private static <T> List<T> immutable(List<T> values) {
         return List.copyOf(Objects.requireNonNullElse(values, List.of()));
+    }
+
+    private static <K, V> Map<K, V> immutableMap(Map<K, V> values) {
+        return Collections.unmodifiableMap(new LinkedHashMap<>(Objects.requireNonNullElse(values, Map.of())));
     }
 
     private static String required(String value, String name) {
@@ -83,9 +97,16 @@ public record EffectivePom(
         }
     }
 
+    public record Property(String name, String value, VersionLocation location) {
+        public Property {
+            name = required(name, "property name");
+            value = value == null ? null : value.trim();
+        }
+    }
+
     public record Dependency(String groupId, String artifactId, String version, String scope,
                              String type, String classifier, VersionLocation versionLocation,
-                             String versionProperty) {
+                             String versionProperty, Boolean optional, List<Exclusion> exclusions) {
         public Dependency {
             groupId = required(groupId, "groupId");
             artifactId = required(artifactId, "artifactId");
@@ -94,16 +115,33 @@ public record EffectivePom(
             type = blankToNull(type);
             classifier = blankToNull(classifier);
             versionProperty = blankToNull(versionProperty);
+            optional = optional == null ? Boolean.FALSE : optional;
+            exclusions = immutable(exclusions);
         }
 
         public Dependency(String groupId, String artifactId, String version, String scope,
                           String type, String classifier, VersionLocation versionLocation) {
-            this(groupId, artifactId, version, scope, type, classifier, versionLocation, null);
+            this(groupId, artifactId, version, scope, type, classifier, versionLocation, null, false, List.of());
+        }
+
+        public Dependency(String groupId, String artifactId, String version, String scope,
+                          String type, String classifier, VersionLocation versionLocation,
+                          String versionProperty) {
+            this(groupId, artifactId, version, scope, type, classifier, versionLocation,
+                    versionProperty, false, List.of());
         }
 
         public String key() {
             return groupId + ":" + artifactId;
         }
+    }
+
+    public record Exclusion(String groupId, String artifactId) {
+        public Exclusion {
+            groupId = required(groupId, "groupId");
+            artifactId = required(artifactId, "artifactId");
+        }
+        public String key() { return groupId + ":" + artifactId; }
     }
 
     public record IndexedDependency(String section, Dependency dependency) { }

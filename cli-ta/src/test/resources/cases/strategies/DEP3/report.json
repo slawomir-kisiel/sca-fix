@@ -11,10 +11,10 @@
                  },
     "dependencies":  [
                          {
-                             "fileName":  "vulnerable-library-1.2.0.pom",
+                             "fileName":  "vulnerable-library-1.2.1.pom",
                              "groupId":  "scafixfixture.vulnerable",
                              "artifactId":  "vulnerable-library",
-                             "version":  "1.2.0",
+                             "version":  "1.2.1",
                              "vulnerabilities":  [
                                                      {
                                                          "name":  "CVE-2026-1001",
