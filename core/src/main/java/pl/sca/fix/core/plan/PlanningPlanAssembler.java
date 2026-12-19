@@ -90,8 +90,7 @@ public final class PlanningPlanAssembler {
         if (!first.targetElements().isEmpty()) details.put("targetElements", String.join(",", first.targetElements()));
         if (first.propertyName() != null) details.put("propertyName", first.propertyName());
         if (first.strategy() == PlanningStrategy.REMOVE_PROPERTY
-                || first.strategy() == PlanningStrategy.REMOVE_DEPENDENCY_MANAGEMENT)
-            details.put("operation", first.strategy().name());
+                || first.strategy() == PlanningStrategy.REMOVE_CVE_OVERRIDE) details.put("operation", first.strategy().name());
         String pomPath = repository.relativize(first.targetProject().pomPath().toAbsolutePath().normalize())
                 .toString().replace('\\', '/');
         String identity = physicalKey(first) + "|" + first.currentVersion() + "|" + first.targetVersion();
@@ -122,9 +121,8 @@ public final class PlanningPlanAssembler {
             case UPGRADE_PARENT, UPGRADE_EXT_PARENT -> "parent:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId()
                     + ":" + String.join(",", decision.targetElements());
             case DIRECT_DEPENDENCY -> "dependencies:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
-            case DEPENDENCY_MANAGEMENT, REMOVE_DEPENDENCY_MANAGEMENT ->
-                    "dependencyManagement:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
-            case CVE_OVERRIDE -> "cve-override:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
+            case DEPENDENCY_MANAGEMENT -> "dependencyManagement:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
+            case CVE_OVERRIDE, REMOVE_CVE_OVERRIDE -> "cve-override:" + decision.artifact().groupId() + ":" + decision.artifact().artifactId();
         };
         return pom + "|" + target;
     }

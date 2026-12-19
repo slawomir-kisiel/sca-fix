@@ -1,52 +1,5 @@
 # Informacje o wydaniach
 
-## 0.7.0 — 2026-12-15
-
-### Refaktoryzacja OverrideReview
-
-- Zastąpiono dotychczasową obsługę `OverrideReview` jednolitą procedurą
-  upraszczania lokalnych nadpisań w POM-ach.
-- Dodano strategie `REMOVE_VERSION`, `REMOVE_DEPENDENCY_MANAGEMENT` oraz
-  `REMOVE_PROPERTY`. Każda zmiana jest najpierw sprawdzana w kumulatywnym
-  sandboxie Maven, a dopiero zaakceptowane zmiany trafiają do planu.
-- Usunięto strategię `REMOVE_CVE_OVERRIDE`. Usuwanie override'ów CVE odbywa się
-  teraz przez `REMOVE_DEPENDENCY_MANAGEMENT` i zależne `REMOVE_PROPERTY`.
-- Dodano obsługę zależności z wersją literalną, wersją z property oraz
-  zależności bezpośrednio zarządzanych przez `dependencyManagement` parenta lub
-  importowany BOM.
-- Po zaakceptowaniu usunięcia wpisu management przebudowywany jest indeks użyć
-  property, dzięki czemu property jest usuwane dopiero wtedy, gdy nie jest już
-  potrzebne żadnemu pozostałemu wpisowi.
-- Dodano walidację, że po uproszczeniu effective POM zachowuje wersję równą lub
-  nowszą dla wszystkich zależności korzystających z danego wpisu.
-- Planowane operacje zawierają kolejność i zależności poprzedników, a `apply`
-  ponownie weryfikuje hash POM-u, obecność elementu i wymagany stan poprzednich
-  zmian.
-
-### Polityka rekomendacji wersji
-
-- Zmieniono wybór rekomendowanej wersji Maven: porównywane są pierwsze trzy
-  człony `major.minor.patch`, natomiast kwalifikator i pozostałe człony nie są
-  wymagane do identyczności.
-- Kandydaci są przeglądani od końca kolejności z `maven-metadata.xml`; wybierany
-  jest pierwszy kandydat spełniający `update-level`, patterny i reguły odrzucania.
-  Gdy napotkana zostanie wersja bieżąca, wyszukiwanie kończy się.
-- `--version-pattern` i `--cve-override-version-pattern` działają jako filtry
-  kandydatów po ustaleniu poziomu aktualizacji, a nie jako zamiennik
-  `--update-level` lub `--custom-update-level`.
-- Dodano globalne i CVE-owe reguły odrzucania wersji przez
-  `--reject-pattern` oraz `--cve-override-reject-pattern`.
-
-### CLI, Maven Plugin i testy
-
-- Ujednolicono konfigurację CLI i Maven Pluginu dla poziomów aktualizacji,
-  patternów, reguł odrzucania oraz list pomijanych bibliotek.
-- Rozszerzono komunikat commita o tabelę zastosowanych pozycji planu oraz
-  obsługę `--commit-message-pattern`.
-- Dodano i rozszerzono testy jednostkowe oraz fixture'y TA dla kaskadowego
-  usuwania `dependencyManagement` i property, współdzielonych źródeł wersji,
-  filtrów wersji i rekomendacji z kwalifikatorem.
-
 ## 0.6.0 — 2026-12-12
 
 ### Dodane funkcjonalności

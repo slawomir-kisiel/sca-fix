@@ -15,34 +15,9 @@
     },
     "currentVersion" : "1.2.0",
     "targetVersion" : "1.2.0",
-    "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT",
-    "finding" : null,
-    "status" : "PLANNED",
-    "warnings" : [ ],
-    "errors" : [ ],
-    "details" : {
-      "operation" : "REMOVE_DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.local:cascade-parent:1.0.0",
-      "propertyName" : "shared.version",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "targetElements" : "/project/dependencyManagement/dependencies/dependency"
-    },
-    "errorMessage" : null
-  }, {
-    "project" : {
-      "groupId" : "scafixfixture.local",
-      "artifactId" : "app",
-      "version" : "1.0.0",
-      "pomPath" : "app/pom.xml"
-    },
-    "artifact" : {
-      "groupId" : "scafixfixture.vulnerable",
-      "artifactId" : "vulnerable-library"
-    },
-    "currentVersion" : "1.2.0",
-    "targetVersion" : "1.2.0",
     "strategy" : "REMOVE_PROPERTY",
     "finding" : null,
+    "pomSha256" : "ce214044e6e5856f72e0fec3a0910a958412025f15ff4b39a2601bedbb5997fc",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],
@@ -68,34 +43,9 @@
     },
     "currentVersion" : "1.2.0",
     "targetVersion" : "1.2.0",
-    "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT",
-    "finding" : null,
-    "status" : "PLANNED",
-    "warnings" : [ ],
-    "errors" : [ ],
-    "details" : {
-      "operation" : "REMOVE_DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:external-cascade-parent:1.0.0",
-      "propertyName" : "shared.version",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "targetElements" : "/project/dependencyManagement/dependencies/dependency"
-    },
-    "errorMessage" : null
-  }, {
-    "project" : {
-      "groupId" : "scafixfixture.local",
-      "artifactId" : "cascade-parent",
-      "version" : "1.0.0",
-      "pomPath" : "pom.xml"
-    },
-    "artifact" : {
-      "groupId" : "scafixfixture.vulnerable",
-      "artifactId" : "vulnerable-library"
-    },
-    "currentVersion" : "1.2.0",
-    "targetVersion" : "1.2.0",
     "strategy" : "REMOVE_PROPERTY",
     "finding" : null,
+    "pomSha256" : "fc2a4700812afbf8fa6454c13c47f56ac6c8a8d564cc326ad2787860b9a4211c",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],

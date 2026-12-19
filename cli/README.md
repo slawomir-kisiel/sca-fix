@@ -52,34 +52,7 @@ BOM-ów są pomijane. W `config.json` odpowiednikiem parametru jest `updateAll: 
 
 ### `override-review`
 
-Uruchamia Discovery, analizę Maven i przegląd lokalnych nadpisań bez raportu
-podatności. Nie przyjmuje `--report-source` ani `--report-input`.
-
-Przegląd analizuje kolejno lokalne elementy, które mogą być redundantne względem
-parenta lub importowanego BOM-u:
-
-- `REMOVE_VERSION` usuwa lokalną wersję dependency, jeżeli równoważny
-  `dependencyManagement` nadal zapewnia wersję równą lub nowszą;
-- `REMOVE_DEPENDENCY_MANAGEMENT` usuwa lokalny wpis management, jeżeli po jego
-  usunięciu Maven odziedziczy równoważny wpis z parenta albo BOM-u;
-- `REMOVE_PROPERTY` usuwa property, jeżeli po jej usunięciu wszystkie zależności
-  korzystające z tej konkretnej deklaracji nadal otrzymują wersje równą lub
-  nowszą od bazowych.
-
-Każda próba jest wykonywana na tymczasowej kopii POM-u. Zaakceptowane próby są
-łączone w jeden sandbox, więc późniejsze decyzje widzą wcześniejsze uproszczenia.
-Po zakończeniu oryginalne POM-y są przywracane, a zaakceptowane operacje trafiają
-do `plan.json`. Mechanizm nie tworzy już `REMOVE_CVE_OVERRIDE`; override CVE jest
-upraszczany przez `REMOVE_DEPENDENCY_MANAGEMENT` i ewentualnie
-`REMOVE_PROPERTY`.
-
-Przykład pełnego przeglądu:
-
-```text
-sca-fix-cli override-review --repository ./checkout --projects com.example:service
-```
-
-Ten sam przegląd można dołączyć do zwykłego skanu przez `--override-review`.
+Uruchamia Discovery, analizę Maven i przegląd właściwości `cve-override.*` oraz powiązanych lokalnych properties. Nie przyjmuje `--report-source` ani `--report-input`.
 
 ### `apply`
 
