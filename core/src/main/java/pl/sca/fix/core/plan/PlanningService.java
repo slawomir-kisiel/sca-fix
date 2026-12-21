@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 import pl.sca.fix.core.maven.DependencyTreeNode;
 import pl.sca.fix.core.maven.VersionCacheDocument;
@@ -25,6 +27,7 @@ import pl.sca.fix.core.report.VulnerableLibrary;
 
 /** The single orchestration entry point for source-aware planning and override review. */
 public final class PlanningService {
+    private static final Logger LOG = LoggerFactory.getLogger(PlanningService.class);
     private final FileSystemPort files;
     private final MavenPort maven;
     private final Path probeDirectory;
@@ -250,6 +253,17 @@ public final class PlanningService {
         Set<String> processed = new java.util.LinkedHashSet<>();
         Map<String, ProjectTree> treesByProject = new LinkedHashMap<>();
         trees.forEach(tree -> treesByProject.put(tree.projectId(), tree));
+        Set<String> workQueueKeys = new java.util.LinkedHashSet<>();
+        for (StrategyDecision decision : initialDecisions) {
+            PlanningCandidate candidate = candidates.stream().filter(item -> matches(item, decision)).findFirst().orElse(null);
+            if (candidate == null || candidate.source().section() != VersionSource.SourceSection.TRANSITIVE
+                    || decision.strategy() != PlanningStrategy.CVE_OVERRIDE) continue;
+            String key = directFallbackKey(candidate);
+            workQueueKeys.add(key);
+        }
+        processed.clear();
+        int workIndex = 0;
+        int workTotal = workQueueKeys.size();
         for (StrategyDecision decision : initialDecisions) {
             PlanningCandidate candidate = candidates.stream().filter(item -> matches(item, decision)).findFirst().orElse(null);
             if (candidate == null || candidate.source().section() != VersionSource.SourceSection.TRANSITIVE
@@ -257,10 +271,14 @@ public final class PlanningService {
                 result.add(decision);
                 continue;
             }
-            String key = candidate.project().projectId() + "|" + candidate.library().groupId() + ":"
-                    + candidate.library().artifactId() + "|" + candidate.occurrences().stream()
-                    .map(DependencyTreeOccurrence::pathId).sorted().findFirst().orElse("");
+            String key = directFallbackKey(candidate);
             if (!processed.add(key)) { result.add(decision); continue; }
+            workIndex++;
+            LOG.info("Building direct dependency PlanItems ({}/{}) project={} library={} occurrencePath={}",
+                    workIndex, workTotal, candidate.project().projectId(),
+                    candidate.library().groupId() + ":" + candidate.library().artifactId(),
+                    candidate.occurrences().stream().map(DependencyTreeOccurrence::pathId)
+                            .sorted().findFirst().orElse(""));
             DirectProposal proposal = directProposal(candidate, treesByProject.get(candidate.project().projectId()),
                     projects, versionCatalog, repository, updateLevel, cveOverrideUpdateLevel, ambiguousStrategy,
                     customRules, cveOverrideCustomRules, patternRules, cveOverridePatternRules,
@@ -279,6 +297,12 @@ public final class PlanningService {
             if (!simulation.successful() || !simulation.vulnerabilityResolved()) result.add(decision);
         }
         return new DirectPlanningResult(List.copyOf(result), List.copyOf(warnings), List.copyOf(errors));
+    }
+
+    private static String directFallbackKey(PlanningCandidate candidate) {
+        return candidate.project().projectId() + "|" + candidate.library().groupId() + ":"
+                + candidate.library().artifactId() + "|" + candidate.occurrences().stream()
+                .map(DependencyTreeOccurrence::pathId).sorted().findFirst().orElse("");
     }
 
     private DirectProposal directProposal(PlanningCandidate vulnerable, ProjectTree tree,

@@ -267,7 +267,7 @@ public final class PlanningOverrideReviewer {
         Map<String, List<Usage>> usages = new LinkedHashMap<>();
         for (PlanningProject project : projects) {
             EffectivePom model = models.get(norm(project.pomPath()));
-            collectUsages(project, reader.read(project.pomPath()).dependencies(), model, byId, usages);
+            collectUsages(project, reader.read(project.pomPath()).dependencies(), model, usages);
         }
         for (List<Usage> propertyUsages : usages.values()) {
             reviewProperty(propertyUsages, byId, repository, commit, models, versions, level,
@@ -534,11 +534,11 @@ public final class PlanningOverrideReviewer {
         }
     }
 
-    /** Adds property-backed dependencies to the property usage index. */
+    /** Adds only source-POM property-backed dependencies to the property usage index. */
     private void collectUsages(PlanningProject project,
             List<PomSourceModelReader.DependencyDefinition> declarations,
-            EffectivePom model, Map<String, PlanningProject> byId,
-            Map<String, List<Usage>> result) {
+            EffectivePom model, Map<String, List<Usage>> result) {
+        PomSourceModelReader.Model source = reader.read(project.pomPath());
         for (PomSourceModelReader.DependencyDefinition declaration : declarations) {
             List<EffectivePom.Dependency> section = declaration.section()
                     == VersionSource.SourceSection.DEPENDENCIES
@@ -549,21 +549,10 @@ public final class PlanningOverrideReviewer {
                 continue;
             }
             String property = propertyName(declaration.version());
-            if (property == null) {
-                // Kept for reduced/cached EffectivePom fixtures that already
-                // carry the property name although the source declaration
-                // omits its inherited <version> element.
-                property = dependency.versionProperty();
-            }
-            if (property == null) {
+            if (property == null || !source.properties().containsKey(property)) {
                 continue;
             }
-            EffectivePom.Property effectiveProperty = model.properties().get(property);
-            Path owner = effectiveProperty == null
-                    ? null : owner(effectiveProperty.location(), project, byId);
-            if (owner == null) {
-                continue;
-            }
+            Path owner = norm(project.pomPath());
             result.computeIfAbsent(owner + "|" + property, ignored -> new ArrayList<>())
                     .add(new Usage(owner, property, dependency.key(), dependency.version(), project));
         }
@@ -576,20 +565,6 @@ public final class PlanningOverrideReviewer {
         }
         Matcher matcher = Pattern.compile("^\\$\\{([^}]+)}$").matcher(version.trim());
         return matcher.matches() ? matcher.group(1).trim() : null;
-    }
-
-    /** Resolves the local source POM responsible for a version property. */
-    private Path owner(EffectivePom.VersionLocation location, PlanningProject project,
-            Map<String, PlanningProject> byId) {
-        String locationCoordinates = coords(location == null ? null : location.artifact());
-        if (locationCoordinates != null && byId.containsKey(locationCoordinates)) {
-            return norm(byId.get(locationCoordinates).pomPath());
-        }
-        if (location == null || locationCoordinates == null
-                || locationCoordinates.equals(coords(project.effectivePom()))) {
-            return norm(project.pomPath());
-        }
-        return null;
     }
 
     /** Finds matching dependency management inherited from a selected local parent. */

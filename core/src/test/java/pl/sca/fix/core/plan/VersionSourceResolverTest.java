@@ -125,6 +125,89 @@ class VersionSourceResolverTest {
     }
 
     @Test
+    void mapsDirectDependencyWithoutVersionToInheritedManagementProperty() throws Exception {
+        Path parentPom = repository.resolve("parent/pom.xml");
+        Path appPom = repository.resolve("app/pom.xml");
+        Files.createDirectories(parentPom.getParent());
+        Files.createDirectories(appPom.getParent());
+        Files.writeString(parentPom, """
+                <project>
+                  <groupId>com.example</groupId><artifactId>platform</artifactId><version>1.0</version>
+                  <properties><jaxws.version>2.3.3</jaxws.version></properties>
+                  <dependencyManagement><dependencies>
+                    <dependency>
+                      <groupId>com.sun.xml.ws</groupId><artifactId>jaxws-rt</artifactId>
+                      <version>${jaxws.version}</version>
+                    </dependency>
+                  </dependencies></dependencyManagement>
+                </project>
+                """);
+        Files.writeString(appPom, """
+                <project>
+                  <parent><groupId>com.example</groupId><artifactId>platform</artifactId><version>1.0</version>
+                    <relativePath>../parent/pom.xml</relativePath></parent>
+                  <artifactId>app</artifactId><version>1.0</version>
+                  <dependencies><dependency>
+                    <groupId>com.sun.xml.ws</groupId><artifactId>jaxws-rt</artifactId>
+                  </dependency></dependencies>
+                </project>
+                """);
+        PlanningProject parent = project("platform", parentPom, effective("com.example", "platform", null,
+                List.of(), List.of(dependency("com.sun.xml.ws", "jaxws-rt", "2.3.3",
+                        "com.example:platform:1.0", 7)),
+                List.of(source("com.example", "platform", "1.0", "parent/pom.xml", true))));
+        PlanningProject app = project("app", appPom, effective("com.example", "app",
+                new EffectivePom.Dependency("com.example", "platform", "1.0", null, null, null, null),
+                List.of(dependency("com.sun.xml.ws", "jaxws-rt", "2.3.3", "com.example:platform:1.0", 7)),
+                List.of(),
+                List.of(source("com.example", "app", "1.0", "app/pom.xml", true),
+                        source("com.example", "platform", "1.0", "parent/pom.xml", true))));
+
+        VersionSource source = resolver.resolve(library("com.sun.xml.ws", "jaxws-rt", "2.3.3"), app,
+                List.of(app, parent), repository);
+
+        assertEquals(VersionSource.Status.RESOLVED, source.status());
+        assertEquals(VersionSource.SourceSection.DEPENDENCY_MANAGEMENT, source.section());
+        assertEquals("parent/pom.xml", source.sourcePomRelativePath());
+        assertEquals("jaxws.version", source.propertyName());
+        assertEquals(parentPom, source.propertyPomPath());
+        assertTrue(source.editable());
+    }
+
+    @Test
+    void keepsLiteralDirectDependencySourceWhenManagementContainsSameArtifact() throws Exception {
+        Path pom = repository.resolve("pom.xml");
+        Files.writeString(pom, """
+                <project>
+                  <groupId>com.example</groupId><artifactId>app</artifactId><version>1.0</version>
+                  <dependencyManagement><dependencies>
+                    <dependency>
+                      <groupId>org.example</groupId><artifactId>library</artifactId>
+                      <version>1.0.0</version>
+                    </dependency>
+                  </dependencies></dependencyManagement>
+                  <dependencies><dependency>
+                    <groupId>org.example</groupId><artifactId>library</artifactId>
+                    <version>2.0.0</version>
+                  </dependency></dependencies>
+                </project>
+                """);
+        PlanningProject project = project("app", pom, effective("com.example", "app", null,
+                List.of(dependency("org.example", "library", "2.0.0", "com.example:app:1.0", 12)),
+                List.of(dependency("org.example", "library", "1.0.0", "com.example:app:1.0", 6)),
+                List.of(source("com.example", "app", "1.0", "pom.xml", true))));
+
+        VersionSource source = resolver.resolve(library("org.example", "library", "2.0.0"), project,
+                List.of(project), repository);
+
+        assertEquals(VersionSource.Status.RESOLVED, source.status());
+        assertEquals(VersionSource.SourceSection.DEPENDENCIES, source.section());
+        assertEquals("2.0.0", source.versionExpression());
+        assertEquals("pom.xml", source.sourcePomRelativePath());
+        assertTrue(source.editable());
+    }
+
+    @Test
     void representsExternalSourceAsResolvedButNotEditable() throws Exception {
         Path pom = repository.resolve("pom.xml");
         Files.writeString(pom, "<project><groupId>com.example</groupId><artifactId>app</artifactId><version>1</version></project>");

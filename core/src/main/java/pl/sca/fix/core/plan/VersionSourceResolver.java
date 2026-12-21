@@ -67,10 +67,25 @@ public final class VersionSourceResolver {
 
         try {
             PomSourceModelReader.Model model = sourceReader.read(source.path());
+            VersionSource.SourceSection effectiveSourceSection = effectiveSection;
+            VersionSource.SourceSection sourceSection = effectiveSection;
             List<PomSourceModelReader.DependencyDefinition> definitions = model.dependencies()
-                    .stream().filter(item -> item.key().equals(key) && item.version() != null).toList();
+                    .stream().filter(item -> item.section() == effectiveSourceSection)
+                    .filter(item -> item.key().equals(key) && item.version() != null).toList();
             PomSourceModelReader.DependencyDefinition definition = selectDefinition(definitions,
-                    location == null ? null : location.line(), effectiveSection);
+                    location == null ? null : location.line(), sourceSection);
+            // A direct dependency may inherit its version from dependencyManagement.
+            // In that case the effective dependency still carries provenance of the
+            // management declaration, but the source POM's <dependencies> entry has
+            // no <version> and therefore cannot be selected above.
+            if (definition == null && effectiveSection == VersionSource.SourceSection.DEPENDENCIES) {
+                List<PomSourceModelReader.DependencyDefinition> managedDefinitions = model.dependencies()
+                        .stream().filter(item -> item.section() == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT)
+                        .filter(item -> item.key().equals(key) && item.version() != null).toList();
+                definition = selectDefinition(managedDefinitions, location == null ? null : location.line(),
+                        VersionSource.SourceSection.DEPENDENCY_MANAGEMENT);
+                if (definition != null) sourceSection = VersionSource.SourceSection.DEPENDENCY_MANAGEMENT;
+            }
             if (definition == null) {
                 return unresolved(key, effectiveDependency.version(), effectiveSection,
                         definitions.isEmpty() ? "SOURCE_DECLARATION_NOT_FOUND" : "SOURCE_DECLARATION_AMBIGUOUS");
@@ -83,7 +98,7 @@ public final class VersionSourceResolver {
                     : VersionSource.Status.RESOLVED;
             boolean editable = status == VersionSource.Status.RESOLVED && (property == null ? source.editable()
                     : propertySource != null && propertySource.editable());
-            return new VersionSource(key, effectiveDependency.version(), definition.section(),
+            return new VersionSource(key, effectiveDependency.version(), sourceSection,
                     originGav == null ? source.coordinates() : originGav,
                     source.projectId(), source.path(), relative(root, source.path()),
                     definition.versionLine() > 0 ? definition.versionLine()

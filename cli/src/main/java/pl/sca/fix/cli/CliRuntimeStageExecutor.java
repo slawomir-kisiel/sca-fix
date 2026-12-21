@@ -61,6 +61,7 @@ import pl.sca.fix.core.maven.SystemProcessRunner;
 import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.maven.VersionCacheService;
 import pl.sca.fix.core.maven.VersionInfoTtl;
+import pl.sca.fix.core.maven.DependencyTreeNode;
 import pl.sca.fix.core.model.ProjectModel;
 import pl.sca.fix.core.model.ArtifactCoordinate;
 import pl.sca.fix.core.plan.AmbiguousStrategy;
@@ -95,6 +96,8 @@ import pl.sca.fix.core.port.ReportDocument;
 import pl.sca.fix.core.report.CanonicalReportStore;
 import pl.sca.fix.core.report.CanonicalScanReport;
 import pl.sca.fix.core.report.CorrelationJsonCodec;
+import pl.sca.fix.core.report.CorrelationEntry;
+import pl.sca.fix.core.report.CorrelationStatus;
 import pl.sca.fix.core.report.CorrelationResult;
 import pl.sca.fix.core.report.CorrelationService;
 import pl.sca.fix.core.report.ProjectTree;
@@ -746,6 +749,9 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
         }
         if (report != null) report.vulnerableLibraries().forEach(library ->
                 keys.add(library.groupId() + ":" + library.artifactId()));
+        addDirectTransitiveFallbackKeys(keys, localProjectKeys);
+        keys.addAll(versionRequirements.directTransitiveCoordinates(correlation, projectTrees,
+                planningProjects, repository()));
         if (includeOverrideReview) keys.addAll(service.overrideReviewer().versionKeysForReview(planningProjects, projectTrees));
 
         keys.addAll(versionRequirements.sharedPropertyCoordinates(report, correlation, planningProjects, repository()));
@@ -783,6 +789,42 @@ final class CliRuntimeStageExecutor implements PipelineStageExecutor {
                     index, total, key, result.versions().size(), elapsedMs);
         }
         return new PlanningVersionCatalog(versions, keys, unavailable, true);
+    }
+
+    /**
+     * Direct-transitive planning needs version metadata for the first direct
+     * dependency in a matched occurrence, even when that dependency itself is
+     * not vulnerable and therefore is absent from the report.  Without this
+     * key the fallback can only retain CVE_OVERRIDE because no recommendation
+     * can be calculated for the direct dependency.
+     */
+    private void addDirectTransitiveFallbackKeys(Set<String> keys, Set<String> localProjectKeys) {
+        if (correlation == null || correlation.entries() == null) return;
+        Map<String, ProjectTree> treesByProject = projectTrees.stream()
+                .collect(java.util.stream.Collectors.toMap(ProjectTree::projectId, item -> item,
+                        (first, ignored) -> first));
+        for (CorrelationEntry entry : correlation.entries()) {
+            if (entry.status() != CorrelationStatus.MATCHED) continue;
+            for (var occurrence : entry.occurrences()) {
+                ProjectTree projectTree = treesByProject.get(occurrence.projectId());
+                DependencyTreeNode direct = projectTree == null ? null
+                        : firstDependencyNode(projectTree.tree().root(), occurrence.vulnerableNodeId());
+                if (direct == null) continue;
+                String key = direct.coordinate().groupId() + ":" + direct.coordinate().artifactId();
+                if (!localProjectKeys.contains(key)) keys.add(key);
+            }
+        }
+    }
+
+    private static DependencyTreeNode firstDependencyNode(DependencyTreeNode root, String nodeId) {
+        if (root == null || nodeId == null || nodeId.isBlank()) return null;
+        String first = nodeId.contains(".") ? nodeId.substring(0, nodeId.indexOf('.')) : nodeId;
+        try {
+            int index = Integer.parseInt(first);
+            return index >= 0 && index < root.children().size() ? root.children().get(index) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private PipelineStageResult apply(WorkspaceState state) {

@@ -14,8 +14,12 @@ import pl.sca.fix.core.maven.EffectivePom;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.report.CanonicalScanReport;
 import pl.sca.fix.core.report.CorrelationResult;
+import pl.sca.fix.core.report.CorrelationEntry;
+import pl.sca.fix.core.report.CorrelationStatus;
 import pl.sca.fix.core.report.DependencyTreeOccurrence;
+import pl.sca.fix.core.report.ProjectTree;
 import pl.sca.fix.core.report.VulnerableLibrary;
+import pl.sca.fix.core.maven.DependencyTreeNode;
 
 /** Resolves every dependency coordinate whose version is controlled by a reported property's source. */
 public final class PlanningVersionRequirements {
@@ -100,6 +104,50 @@ public final class PlanningVersionRequirements {
         String identity = propertySource == null ? null : propertySource.physicalPropertyKey();
         if (identity == null || projects == null) return List.of();
         return index(projects, repository).getOrDefault(identity, List.of());
+    }
+
+    /**
+     * Returns all coordinates sharing the source property of a direct dependency
+     * selected as a fallback for a matched transitive finding.
+     */
+    public Set<String> directTransitiveCoordinates(CorrelationResult correlation,
+            List<ProjectTree> trees, List<PlanningProject> projects, Path repository) {
+        if (correlation == null || trees == null || projects == null) return Set.of();
+        Map<String, ProjectTree> treesByProject = new LinkedHashMap<>();
+        trees.forEach(tree -> treesByProject.putIfAbsent(tree.projectId(), tree));
+        Map<String, PlanningProject> projectsById = new LinkedHashMap<>();
+        projects.forEach(project -> projectsById.putIfAbsent(project.projectId(), project));
+        Set<String> result = new LinkedHashSet<>();
+        for (CorrelationEntry entry : correlation.entries()) {
+            if (entry.status() != CorrelationStatus.MATCHED) continue;
+            for (DependencyTreeOccurrence occurrence : entry.occurrences()) {
+                ProjectTree projectTree = treesByProject.get(occurrence.projectId());
+                PlanningProject project = projectsById.get(occurrence.projectId());
+                DependencyTreeNode direct = projectTree == null ? null
+                        : firstDependencyNode(projectTree.tree().root(), occurrence.vulnerableNodeId());
+                if (project == null || direct == null) continue;
+                VulnerableLibrary library = new VulnerableLibrary(direct.coordinate().groupId(),
+                        direct.coordinate().artifactId(), direct.coordinate().version(), List.of(), null, null, List.of());
+                VersionSource source = sources.resolve(library, project, projects, repository);
+                if (source.physicalPropertyKey() != null) {
+                    librariesFor(source, projects, repository).forEach(item -> result.add(item.key()));
+                } else {
+                    result.add(library.groupId() + ":" + library.artifactId());
+                }
+            }
+        }
+        return Set.copyOf(result);
+    }
+
+    private static DependencyTreeNode firstDependencyNode(DependencyTreeNode root, String nodeId) {
+        if (root == null || nodeId == null || nodeId.isBlank()) return null;
+        String first = nodeId.contains(".") ? nodeId.substring(0, nodeId.indexOf('.')) : nodeId;
+        try {
+            int index = Integer.parseInt(first);
+            return index >= 0 && index < root.children().size() ? root.children().get(index) : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
     }
 
     private synchronized Map<String, List<SharedPropertyLibrary>> index(List<PlanningProject> projects,
