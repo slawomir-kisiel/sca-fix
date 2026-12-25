@@ -1,9 +1,7 @@
 package pl.sca.fix.core.plan;
 
 import java.nio.file.Path;
-import java.util.HashMap;
 import java.util.HashSet;
-import java.util.Map;
 import java.util.Set;
 
 /** Structural validation performed before a plan can be consumed by apply. */
@@ -23,7 +21,6 @@ public final class PlanDocumentValidator {
         if (plan.status() != null && !PLAN_STATUSES.contains(plan.status().toUpperCase()))
             fail("Unsupported plan status: " + plan.status());
         Set<String> itemIds = new HashSet<>();
-        Map<String, String> changes = new HashMap<>();
         for (PlanItem item : plan.items()) {
             if (item == null) fail("items cannot contain null");
             text(item.itemId(), "itemId");
@@ -44,11 +41,6 @@ public final class PlanDocumentValidator {
             text(item.baseCommitSha(), item.itemId() + ".baseCommitSha");
             if (item.status() != null && !ITEM_STATUSES.contains(item.status().toUpperCase()))
                 fail(item.itemId() + ": unsupported item status: " + item.status());
-            String changeKey = PlanChangeKey.forItem(item);
-            String changeValue = item.targetVersion() + "|" + item.strategy().toUpperCase();
-            String previous = changes.putIfAbsent(changeKey, changeValue);
-            if (previous != null && !previous.equals(changeValue))
-                fail(item.itemId() + ": conflicting changes for " + changeKey);
         }
     }
 

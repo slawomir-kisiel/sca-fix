@@ -131,12 +131,11 @@ public final class PlanningCandidateBuilder {
             }
             List<DependencyTreeOccurrence> selected = select(entry, strategy);
             if (selected.isEmpty()) {
-                // A correlation entry can be orphaned because the report points to a
-                // different resolved version.  CorrelationService already emitted a
-                // precise REPORT_VERSION_MISMATCH in that case; do not hide it behind
-                // the generic ORPHAN_DEPENDENCY diagnostic.
+                // A version-filtered entry is an intentional non-match, not an orphan.
+                // It must not produce a second user-facing correlation warning.
                 if (entry.warnings().isEmpty()) {
-                    warnings.add(selectionIssue(entry, findingKey, strategy));
+                    if (entry.status() != CorrelationStatus.VERSION_FILTERED)
+                        warnings.add(selectionIssue(entry, findingKey, strategy));
                 }
                 continue;
             }
@@ -157,10 +156,11 @@ public final class PlanningCandidateBuilder {
                             + " library=" + findingKey + " reason=" + source.issue()));
                     continue;
                 }
+                PlanningProject sourceProject = sourceOwner(source, project, byId);
                 String current = source.effectiveVersion() == null || source.effectiveVersion().isBlank()
                         ? occurrence.resolvedVersion() : source.effectiveVersion();
                 String physical = physicalKey(source, project, findingKey);
-                String candidateKey = project.projectId() + "|" + findingKey + "|" + physical;
+                String candidateKey = sourceProject.projectId() + "|" + findingKey + "|" + physical;
                 sourceByCandidate.putIfAbsent(candidateKey, source);
                 occurrenceGroups.computeIfAbsent(candidateKey, ignored -> new ArrayList<>()).add(occurrence);
             }
@@ -169,15 +169,22 @@ public final class PlanningCandidateBuilder {
                 DependencyTreeOccurrence occurrence = occurrences.get(0);
                 PlanningProject project = byId.get(occurrence.projectId());
                 VersionSource source = sourceByCandidate.get(occurrenceGroup.getKey());
+                PlanningProject sourceProject = sourceOwner(source, project, byId);
                 String current = source.effectiveVersion() == null || source.effectiveVersion().isBlank()
                         ? occurrence.resolvedVersion() : source.effectiveVersion();
-                raw.add(new PlanningCandidate(library, project, source, occurrences, current, null, List.of()));
+                raw.add(new PlanningCandidate(library, sourceProject, source, occurrences, current, null, List.of()));
             }
         }
 
         Map<String, List<PlanningCandidate>> propertyGroups = new LinkedHashMap<>();
         List<PlanningCandidate> resolved = new ArrayList<>();
         for (PlanningCandidate candidate : raw) {
+            // project.version is the Maven project's own version, not a
+            // library version that the planner can safely recommend or share.
+            // Do not create update candidates or NO_COMMON_SAFE_VERSION for it.
+            if ("project.version".equals(candidate.source().propertyName())) {
+                continue;
+            }
             if (candidate.source().propertyName() == null) {
                 UpdateLevel effectiveLevel = updatePolicy.getUpdateLevelForArtifact(candidate.library().groupId(),
                         candidate.library().artifactId());
@@ -324,6 +331,24 @@ public final class PlanningCandidateBuilder {
                     .thenComparing(DependencyTreeOccurrence::pathId)).ifPresent(result::add);
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * Returns the local project that owns the physical version declaration.
+     *
+     * <p>An effective dependency may be visible in several child projects, but
+     * an inherited declaration must produce one candidate at the source POM,
+     * not one candidate per consumer. If the source cannot be mapped to a
+     * selected local project, the analyzed project remains the safe fallback.</p>
+     */
+    private static PlanningProject sourceOwner(VersionSource source, PlanningProject analyzed,
+            Map<String, PlanningProject> projects) {
+        if (source == null || source.sourcePomPath() == null) return analyzed;
+        String sourcePath = source.sourcePomPath().toAbsolutePath().normalize().toString();
+        return projects.values().stream()
+                .filter(project -> project.pomPath().toAbsolutePath().normalize().toString().equals(sourcePath))
+                .findFirst()
+                .orElse(analyzed);
     }
 
     private static List<DependencyTreeOccurrence> select(CorrelationEntry entry, AmbiguousStrategy policy) {

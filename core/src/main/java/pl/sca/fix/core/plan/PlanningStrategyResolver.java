@@ -212,8 +212,7 @@ public final class PlanningStrategyResolver {
     }
 
     private static PlanningProject overrideTarget(PlanningCandidate candidate, PlanningStrategyContext context) {
-        if ((context.parentPropertyOverrideStrategy() == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT
-                || context.parentPropertyOverrideStrategy() == ParentPropertyOverrideStrategy.DEEPEST_PARENT)
+        if (context.parentPropertyOverrideStrategy() == ParentPropertyOverrideStrategy.DEEPEST_PARENT
                 && context.deepestCommonParentProject() != null) return context.deepestCommonParentProject();
         return candidate.project();
     }

@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.maven.EffectivePom;
 import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.port.FileSystemPort;
+import pl.sca.fix.core.maven.MavenProjectStateProvider;
 import pl.sca.fix.core.report.UpdateLevel;
 
 /** Builds an update-all plan from editable source-POM declarations. */
@@ -25,7 +26,20 @@ public final class UpdateAllPlanner {
     private static final Logger LOG = LoggerFactory.getLogger(UpdateAllPlanner.class);
 
     private final PomSourceModelReader source;
-    public UpdateAllPlanner(FileSystemPort files) { source = new PomSourceModelReader(files, true); }
+    private final MavenProjectStateProvider projectStates;
+    public UpdateAllPlanner(FileSystemPort files) {
+        source = new PomSourceModelReader(files, true);
+        projectStates = null;
+    }
+
+    public UpdateAllPlanner(FileSystemPort files, MavenProjectStateProvider projectStates) {
+        source = null;
+        this.projectStates = Objects.requireNonNull(projectStates, "projectStates must not be null");
+    }
+
+    private PomSourceModelReader.Model sourceModel(Path pom) {
+        return projectStates == null ? source.read(pom) : projectStates.sourceModel(pom);
+    }
 
     public PlanDocument plan(List<PlanningProject> projects,
                              Map<String, List<VersionCacheDocument.VersionEntry>> versions,
@@ -77,7 +91,7 @@ public final class UpdateAllPlanner {
         for (PlanningProject project : projects) {
             Path pom = project.pomPath().toAbsolutePath().normalize();
             if (!pom.startsWith(root)) continue;
-            models.put(pom, source.read(pom));
+            models.put(pom, sourceModel(pom));
             localProjectKeys.add(project.effectivePom().groupId() + ":" + project.effectivePom().artifactId());
         }
 
@@ -87,7 +101,7 @@ public final class UpdateAllPlanner {
             PomSourceModelReader.Model model = entry.getValue();
             for (PomSourceModelReader.DependencyDefinition dependency : model.dependencies()) {
                 if (!valid(dependency)) continue;
-                if (matchesSkip(skipRules, dependency.key(), dependency.version())) continue;
+                boolean skipped = matchesSkip(skipRules, dependency.key(), dependency.version());
                 if (localProjectKeys.contains(dependency.key())) {
                     if (!isProperty(dependency.version())) warnings.add(new PlanIssue(
                             "LOCAL_PROJECT_LITERAL_VERSION", "pom=" + root.relativize(entry.getKey())
@@ -105,13 +119,13 @@ public final class UpdateAllPlanner {
                     } else {
                         propertyGroups.computeIfAbsent(entry.getKey() + "|" + property,
                                 ignored -> new ArrayList<>()).add(new Declaration(entry.getKey(), dependency,
-                                property, definition.value(), null, null));
+                                property, definition.value(), null, null, skipped));
                     }
                 } else if (!dependency.version().contains("${")) {
                     String forcedStrategy = isImportedBom(dependency) ? "UPGRADE_PARENT" : null;
                     String editKind = isImportedBom(dependency) ? "BOM" : null;
                     literals.add(new Declaration(entry.getKey(), dependency, null, dependency.version(),
-                            forcedStrategy, editKind));
+                            forcedStrategy, editKind, skipped));
                 } else {
                     warnings.add(new PlanIssue("UPGRADE_VERSION_SOURCE_UNRESOLVED", "pom="
                             + root.relativize(entry.getKey()) + " dependency=" + dependency.key()
@@ -125,7 +139,7 @@ public final class UpdateAllPlanner {
             EffectivePom effective = project.effectivePom();
             EffectivePom.Dependency parent = effective.parent();
             if (parent == null || localProjectKeys.contains(parent.key())) continue;
-            if (matchesSkip(skipRules, parent.key(), parent.version())) continue;
+            boolean skipped = matchesSkip(skipRules, parent.key(), parent.version());
             Path pom = project.pomPath().toAbsolutePath().normalize();
             PomSourceModelReader.Model model = models.get(pom);
             if (model == null) continue;
@@ -136,11 +150,11 @@ public final class UpdateAllPlanner {
                 if (definition != null && definition.value() != null && !definition.value().isBlank()) {
                     propertyGroups.computeIfAbsent(pom + "|" + property, ignored -> new ArrayList<>())
                             .add(new Declaration(pom, parentDefinition(parent, property), property,
-                                    definition.value(), null, null));
+                                    definition.value(), null, null, skipped));
                 }
             } else if (sourceVersion != null && !sourceVersion.isBlank()) {
                 literals.add(new Declaration(pom, parentDefinition(parent, null), null, sourceVersion,
-                        "UPGRADE_PARENT", "PARENT"));
+                        "UPGRADE_PARENT", "PARENT", skipped));
             }
         }
 
@@ -203,7 +217,8 @@ public final class UpdateAllPlanner {
         String strategy = declaration.forcedStrategy() != null ? declaration.forcedStrategy()
                 : declaration.dependency().section() == VersionSource.SourceSection.DEPENDENCIES
                 ? "DIRECT_DEPENDENCY" : "DEPENDENCY_MANAGEMENT";
-        addItem(items, declaration, projectsByPath.get(declaration.pom()), target, strategy, key, root, commitSha);
+        addItem(items, declaration, projectsByPath.get(declaration.pom()), target, strategy, key, root, commitSha,
+                declaration.skipped());
     }
 
     private void planPropertyGroup(List<PlanItem> items, List<PlanIssue> warnings, List<Declaration> group,
@@ -240,7 +255,8 @@ public final class UpdateAllPlanner {
         if (common == null || common.isEmpty()) return;
         addItem(items, representative, projectsByPath.get(representative.pom()), common.get(common.size() - 1), "PROPERTY",
                 group.stream().map(item -> item.dependency().key()).distinct().sorted()
-                        .collect(java.util.stream.Collectors.joining(",")), root, commitSha);
+                        .collect(java.util.stream.Collectors.joining(",")), root, commitSha,
+                group.stream().anyMatch(Declaration::skipped));
     }
 
     private static String physicalChangeKey(PlanItem item) {
@@ -254,7 +270,8 @@ public final class UpdateAllPlanner {
     }
 
     private static void addItem(List<PlanItem> items, Declaration declaration, PlanningProject project,
-                                String target, String strategy, String affected, Path root, String commitSha) {
+                                String target, String strategy, String affected, Path root, String commitSha,
+                                boolean skipped) {
         if (project == null) return;
         String pomPath = declaration.pom().toAbsolutePath().normalize().toString();
         Map<String, String> details = new LinkedHashMap<>();
@@ -274,12 +291,15 @@ public final class UpdateAllPlanner {
         details.put("targetElements", targetElements);
         String itemId = hash(pomPath + "|" + strategy + "|" + dependency.key() + "|"
                 + declaration.property() + "|" + target).substring(0, 16);
+        String status = skipped ? "SKIPPED" : "PLANNED";
+        String message = skipped ? "Library excluded by skip rule" : null;
+        if (skipped) details.put("skipReason", message);
         items.add(new PlanItem(itemId, new PlanProject(project.effectivePom().groupId(),
                 project.effectivePom().artifactId(), project.effectivePom().version(),
                 root.relativize(project.pomPath().toAbsolutePath().normalize()).toString().replace('\\', '/')),
                 new PlanArtifact(dependency.groupId(), dependency.artifactId()), declaration.version(), target,
-                strategy, null, project.effectivePom().metadata().hash(), commitSha, "PLANNED", List.of(), List.of(),
-                details, null));
+                strategy, null, project.effectivePom().metadata().hash(), commitSha, status, List.of(), List.of(),
+                details, message));
     }
 
     private static PomSourceModelReader.DependencyDefinition parentDefinition(EffectivePom.Dependency parent,
@@ -295,9 +315,9 @@ public final class UpdateAllPlanner {
     }
 
     private static boolean matchesSkip(List<PlanSkipRule> rules, String key, String version) {
-        String[] coordinate = key.split(":", 2);
-        return coordinate.length == 2 && rules.stream().anyMatch(rule ->
-                rule.matches(coordinate[0], coordinate[1], version));
+        Coordinate coordinate = Coordinate.parse(key);
+        return !coordinate.isBlank() && rules.stream().anyMatch(rule ->
+                rule.matches(coordinate.groupId(), coordinate.artifactId(), version));
     }
 
     private static boolean isImportedBom(PomSourceModelReader.DependencyDefinition dependency) {
@@ -321,5 +341,6 @@ public final class UpdateAllPlanner {
     }
 
     private record Declaration(Path pom, PomSourceModelReader.DependencyDefinition dependency,
-                               String property, String version, String forcedStrategy, String editKind) { }
+                               String property, String version, String forcedStrategy, String editKind,
+                               boolean skipped) { }
 }

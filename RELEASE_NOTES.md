@@ -1,5 +1,75 @@
 # Informacje o wydaniach
 
+## 0.8.0 — 2026-12-25
+
+### Nowy mechanizm planowania Maven
+
+- Zastąpiono dotychczasowy planner transakcyjnym `TransactionalPlanningService`.
+  Każda zaakceptowana zmiana pozostaje widoczna dla kolejnych decyzji, a nieudana
+  próba jest wycofywana bez utraty wcześniejszych zmian.
+- Dodano walidację każdej próby w Maven oraz rollback tylko nieudanej próby.
+  Stan początkowy jest chroniony przez `.scafix-backup`, a kopie prób przez
+  `.scafix-tmp`.
+- Dodano fallback dla zależności odziedziczonych z parenta spoza repo: po
+  wyczerpaniu dostępnych strategii możliwe jest utworzenie lokalnego
+  `CVE_OVERRIDE` w dependency management.
+- Uporządkowano obsługę zależności bezpośrednich, property, dependency management,
+  parentów i importowanych BOM-ów. `PARENT_PROPERTY_OVERRIDE` domyślnie używa
+  `DEEPEST_PARENT`; dostępna pozostaje także strategia `PROJECT`.
+- Usunięto `DEEPEST_COMMON_PARENT` z publicznego wyboru strategii.
+
+### Wspólny stan Maven i pipeline
+
+- Dodano centralny `MavenProjectStateProvider` oraz cache effective POM-ów,
+  modeli źródłowych i drzew zależności z selektywnym unieważnianiem.
+- Zmiany parenta, BOM-u, property lub zwykłej zależności unieważniają zależne
+  projekty tylko wtedy, gdy mogą na nie wpływać.
+- Ujednolicono politykę wersji dla etapów pipeline’u przez
+  `PipelineVersionPolicy`.
+- Ustalono kolejność: planowanie raportowe, `UPDATE_ALL`, a następnie kolejne
+  etapy pipeline’u. `UPDATE_ALL` działa na stanie przygotowanym przez planowanie
+  podatności.
+- Dodano logi postępu generowania effective POM-ów, drzew zależności i planowania
+  wersji.
+
+### Ostatnie usprawnienia planowania
+
+- Rozszerzono `PlanItem` o rozróżnienie biblioteki faktycznie zmienianej
+  (`artifact`), biblioteki podatnej (`vulnerableArtifact`) oraz bezpośredniego
+  roota wprowadzającego zależność tranzytywną (`directRoot`). Dzięki temu plan
+  zachowuje zarówno miejsce modyfikacji, jak i kontekst podatności.
+- Ujednolicono obsługę podatności tranzytywnych: najpierw może zostać podjęta
+  próba aktualizacji bezpośredniego roota, a po ponownym odczycie drzewa —
+  aktualizacja samej biblioteki podatnej przez dostępne strategie lub
+  `CVE_OVERRIDE`.
+- `skipLibraries` jest stosowane również podczas planowania, w tym dla
+  bezpośrednich rootów używanych jako fallback dla zależności tranzytywnych.
+- Dodano `--folders`, `--skip-projects` i `--skip-folders` oraz odpowiadające
+  ustawienia konfiguracyjne. Zakres projektów jest budowany najpierw z
+  `--projects` i `--folders`, a następnie ograniczany przez oba filtry skip.
+- Dodano `--version-match EXACT|IGNORE` oraz `--validate-change ALWAYS|NEVER`.
+  Domyślnie walidacja techniczna pojedynczej zmiany jest wyłączona (`NEVER`),
+  ale każda zaakceptowana zmiana nadal unieważnia dotknięty stan Maven i jego
+  zależnych konsumentów.
+- Usprawniono cache wersji: indeks wspólnych property jest ponownie używany,
+  dopóki nie zmieni się fingerprint wejściowego stanu. Ładowanie metadanych
+  wersji może działać równolegle, a cache effective POM-ów i drzew zależności
+  jest odświeżany leniwie po unieważnieniu.
+- Tabela planu prezentuje `Dependency / Property Name`; dla strategii
+  `PROPERTY` i `PARENT_PROPERTY_OVERRIDE` prezentowana jest nazwa zmienianego
+  property, ponieważ jedna zmiana może wpływać na wiele bibliotek.
+
+### CLI, Maven Plugin i niezawodność
+
+- Dodano `scan --repair`, które przywraca POM-y z pozostawionych kopii
+  `.scafix-backup` i kontynuuje skan. Bez `--repair` wykrycie takich kopii
+  zatrzymuje pipeline z komunikatem naprawczym.
+- Ujednolicono parametry wersji, filtrów, odrzuceń i strategii między CLI,
+  Maven Pluginem oraz kolejnymi etapami pipeline’u.
+- Rozszerzono testy jednostkowe i akceptacyjne o przypadki parentów, BOM-ów,
+  współdzielonych property, zależności tranzytywnych oraz fallbacku
+  `CVE_OVERRIDE`.
+
 ## 0.7.0 — 2026-12-15
 
 ### Refaktoryzacja OverrideReview
@@ -78,11 +148,11 @@
 
 ### Zmiany CLI i Maven Plugin
 
-- Zmieniono parametr pomijania aktualizacji z `--skip` na `--update-skip`.
+- Zmieniono parametr pomijania bibliotek z `--update-skip` na `--skip-libraries`.
   Obsługuje on wildcard `*` w `groupId`, `artifactId` i wersji. Trzeci element
   bez wildcardu oznacza wersję dokładną, a np. `3.*` oznacza wersje zaczynające
-  się od `3.`. Odpowiednikiem w konfiguracji jest `updateSkipLibraries`, a w
-  Maven Pluginu `scaFix.updateSkip`; stara nazwa nie jest już obsługiwana.
+  się od `3.`. Odpowiednikiem w konfiguracji jest `skipLibraries`, a w Maven
+  Pluginu `scaFix.skipLibraries`; poprzednie nazwy nie są już obsługiwane.
 - Dodano parametr `--reject-pattern` oraz odpowiadającą mu konfigurację
   `rejectPatterns`, pozwalające odrzucać wersje pasujące do wyrażeń regularnych
   dla wskazanych współrzędnych biblioteki. Dodano również opcjonalny
@@ -90,7 +160,7 @@
   reguł stosowanych przy strategii `CVE_OVERRIDE`.
 - Parametry listowe są teraz scalane zamiast nadpisywane: wartości z workspace,
   pliku `--config` i CLI są łączone w tej kolejności, przycinane i deduplikowane.
-  Dotyczy to `--projects`, `--disable-strategy`, `--update-skip`, reguł poziomów
+  Dotyczy to `--projects`, `--disable-strategy`, `--skip-libraries`, reguł poziomów
   aktualizacji, patternów, reguł odrzucania oraz `--managed-external-projects`.
   W Maven Pluginie analogiczne właściwości `scaFix.*` uzupełniają wartości z
   konfiguracji. Jawne `--projects` zastępuje domyślny zakres `*`.

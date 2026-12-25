@@ -132,20 +132,42 @@ public final class ProjectDiscoveryService {
                                    Map<Path, ArtifactCoordinate> resolved) {
         List<ProjectSelector> selectors = selectors(request.selectors());
         Set<Path> selected = new HashSet<>();
-        for (ProjectSelector selector : selectors) {
-            List<Path> matches = descriptors.keySet().stream()
-                    .filter(path -> selector.mayMatch(descriptors.get(path)))
-                    .filter(path -> selector.matches(toProject(path, descriptors, resolved, new ArrayDeque<>())))
-                    .toList();
-            if (matches.isEmpty()) {
-                throw new ProjectDiscoveryException("Project selector did not match any project: " + selector.value());
+        if (selectors.isEmpty() && request.folders().isEmpty()) {
+            selected.addAll(descriptors.keySet());
+        } else {
+            for (ProjectSelector selector : selectors) {
+                List<Path> matches = descriptors.keySet().stream()
+                        .filter(path -> selector.mayMatch(descriptors.get(path)))
+                        .filter(path -> selector.matches(toProject(path, descriptors, resolved, new ArrayDeque<>())))
+                        .toList();
+                if (matches.isEmpty()) {
+                    throw new ProjectDiscoveryException("Project selector did not match any project: " + selector.value());
+                }
+                selected.addAll(matches);
             }
-            selected.addAll(matches);
+            for (String folder : request.folders()) {
+                Path folderPath = repositoryRelativeFolder(request.repositoryRoot(), folder);
+                List<Path> matches = descriptors.keySet().stream()
+                        .filter(path -> isSubpath(folderPath, path))
+                        .toList();
+                if (matches.isEmpty()) {
+                    throw new ProjectDiscoveryException("Folder did not contain a tracked pom.xml: " + folder);
+                }
+                selected.addAll(matches);
+            }
         }
         if (request.expandModules()) {
             expandModules(selected, descriptors);
         }
-        return selected.stream().sorted().toList();
+        List<ProjectSelector> skipSelectors = selectors(request.skipSelectors());
+        List<Path> skipFolders = request.skipFolders().stream()
+                .map(folder -> repositoryRelativeFolder(request.repositoryRoot(), folder)).toList();
+        return selected.stream()
+                .filter(path -> !skipSelectors.stream().anyMatch(selector ->
+                        selector.mayMatch(descriptors.get(path))
+                                && selector.matches(toProject(path, descriptors, resolved, new ArrayDeque<>()))))
+                .filter(path -> skipFolders.stream().noneMatch(folder -> isSubpath(folder, path)))
+                .sorted().toList();
     }
 
     private void expandModules(Set<Path> selected, Map<Path, PomDescriptor> descriptors) {
@@ -261,8 +283,26 @@ public final class ProjectDiscoveryService {
                 if (!value.isBlank()) result.add(new ProjectSelector(value));
             }
         }
-        if (result.isEmpty()) result.add(new ProjectSelector("*"));
         return List.copyOf(result);
+    }
+
+    private static Path repositoryRelativeFolder(Path repositoryRoot, String rawFolder) {
+        if (rawFolder == null || rawFolder.isBlank()) {
+            throw new ProjectDiscoveryException("Project folder must not be blank");
+        }
+        Path root = repositoryRoot.toAbsolutePath().normalize();
+        Path candidate = Path.of(rawFolder.trim());
+        Path absolute = candidate.isAbsolute() ? candidate.toAbsolutePath().normalize()
+                : root.resolve(candidate).toAbsolutePath().normalize();
+        if (!absolute.startsWith(root)) {
+            throw new ProjectDiscoveryException("Project folder is outside repository: " + rawFolder);
+        }
+        Path relative = root.relativize(absolute);
+        return relative.toString().isBlank() ? Path.of(".") : relative;
+    }
+
+    private static boolean isSubpath(Path folder, Path projectPath) {
+        return ".".equals(folder.toString()) || projectPath.startsWith(folder);
     }
 
     private static Path relativePath(Path root, Path candidate) {

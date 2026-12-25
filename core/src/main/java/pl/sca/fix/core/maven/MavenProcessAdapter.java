@@ -41,7 +41,7 @@ public final class MavenProcessAdapter implements MavenPort {
                 configuration.helpPluginVersion(), "effective-pom"));
         command.add("-Dverbose");
         command.add("-Doutput=" + absolute(request.outputFile()));
-        return execute(command, request.outputFile());
+        return execute(command, request.outputFile(), "effective-pom");
     }
 
     @Override
@@ -60,7 +60,7 @@ public final class MavenProcessAdapter implements MavenPort {
         treeCommand.add("-DoutputType=json");
         treeCommand.add("-Dverbose");
         treeCommand.add("-DoutputFile=" + absolute(request.outputFile()));
-        MavenExecutionResult treeResult = execute(treeCommand, request.outputFile());
+        MavenExecutionResult treeResult = execute(treeCommand, request.outputFile(), "dependency-tree");
         if (!request.displayAncestors()) return treeResult;
         List<String> ancestorsCommand = baseCommand(request.pomFile());
         ancestorsCommand.add(pluginGoal("org.apache.maven.plugins", "maven-dependency-plugin",
@@ -85,15 +85,24 @@ public final class MavenProcessAdapter implements MavenPort {
         return execute(command, request.outputFile());
     }
 
-    private MavenExecutionResult execute(List<String> command, Path outputFile) {
-        MavenExecutionResult result = executeWithoutOutput(command, outputFile);
+    private MavenExecutionResult execute(List<String> command, Path outputFile, String operation) {
+        MavenExecutionResult result = executeWithoutOutput(command, outputFile, operation);
         if (!fileSystem.exists(outputFile)) {
             throw new PortException(PortException.Kind.IO, "Maven did not create output file: " + outputFile);
         }
         return result;
     }
 
+    private MavenExecutionResult execute(List<String> command, Path outputFile) {
+        return execute(command, outputFile, "maven");
+    }
+
     private MavenExecutionResult executeWithoutOutput(List<String> command, Path outputFile) {
+        return executeWithoutOutput(command, outputFile, "maven");
+    }
+
+    /** Executes Maven and records the operation duration used by performance diagnostics. */
+    private MavenExecutionResult executeWithoutOutput(List<String> command, Path outputFile, String operation) {
         Path outputParent = absolutePath(outputFile).getParent();
         if (outputParent != null) fileSystem.createDirectories(outputParent);
         ProcessRequest request = new ProcessRequest(command, workingDirectory(command), Map.of(), configuration.timeout());
@@ -116,7 +125,16 @@ public final class MavenProcessAdapter implements MavenPort {
                     "Maven command failed exitCode=" + result.exitCode() + ": " + safeDisplayCommand(request)
                             + processOutput(result));
         }
+        LOG.info("Maven command finished operation={} exitCode={} elapsedMs={} pom={}",
+                operation, result.exitCode(), result.duration().toMillis(), commandPom(command));
         return new MavenExecutionResult(result, outputFile);
+    }
+
+    private static String commandPom(List<String> command) {
+        for (int index = 0; index < command.size() - 1; index++) {
+            if ("-f".equals(command.get(index))) return command.get(index + 1);
+        }
+        return "unknown";
     }
 
     private List<String> baseCommand(Path pomFile) {

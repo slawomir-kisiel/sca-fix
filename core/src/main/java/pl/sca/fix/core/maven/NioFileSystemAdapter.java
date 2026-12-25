@@ -20,6 +20,9 @@ public final class NioFileSystemAdapter implements FileSystemPort {
     @Override public boolean isDirectory(Path path) { return Files.isDirectory(path); }
     @Override public byte[] readBytes(Path path) { return io(() -> Files.readAllBytes(path)); }
     @Override public void createDirectories(Path path) { io(() -> Files.createDirectories(path)); }
+    @Override public Path createTempFile(Path directory, String prefix, String suffix) {
+        return io(() -> Files.createTempFile(directory, prefix, suffix));
+    }
     @Override public void writeBytes(Path path, byte[] content) { io(() -> Files.write(path, content)); }
     @Override public void move(Path source, Path target) {
         io(() -> Files.move(source, target));

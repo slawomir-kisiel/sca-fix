@@ -157,6 +157,29 @@ class UpdateAllPlannerTest {
         assertTrue(result.errors().isEmpty());
     }
 
+    @Test
+    void keepsSkippedLibraryInPlanWithSkippedStatus() throws Exception {
+        Path pom = repository.resolve("pom.xml");
+        Files.writeString(pom, """
+                <project><groupId>com.example</groupId><artifactId>app</artifactId><version>1.0</version>
+                  <dependencies>
+                    <dependency><groupId>ch.qos.logback</groupId><artifactId>logback-classic</artifactId>
+                      <version>1.2.13</version></dependency>
+                  </dependencies>
+                </project>
+                """);
+        PlanningProject project = new PlanningProject("app", pom,
+                new EffectivePom(new EffectivePom.Metadata("source-hash", Instant.parse("2026-01-01T00:00:00Z")),
+                        "com.example", "app", "1.0", null, List.of(), List.of(), List.of()), true);
+        PlanDocument result = new UpdateAllPlanner(new NioFileSystemAdapter()).plan(List.of(project),
+                Map.of("ch.qos.logback:logback-classic", entries("1.2.13", "1.6.10")),
+                repository, "commit-sha", UpdateLevel.MINOR, List.of("ch.qos.logback:*"));
+
+        assertEquals(1, result.items().size());
+        assertEquals("SKIPPED", result.items().get(0).status());
+        assertEquals("Library excluded by skip rule", result.items().get(0).errorMessage());
+    }
+
     private static List<VersionCacheDocument.VersionEntry> entries(String... versions) {
         return java.util.Arrays.stream(versions)
                 .map(version -> new VersionCacheDocument.VersionEntry(version, List.of("https://repo"), "RELEASE"))

@@ -37,8 +37,9 @@ public record PlanSkipRule(String groupId, String artifactId, String versionPatt
     }
 
     public boolean matches(PlanItem item) {
-        if (item == null || item.artifact() == null) return false;
-        return matches(item.artifact().groupId(), item.artifact().artifactId(), item.currentVersion());
+        if (item == null || item.vulnerableArtifact() == null) return false;
+        return matches(item.vulnerableArtifact().groupId(), item.vulnerableArtifact().artifactId(),
+                item.currentVersion());
     }
 
     /** Matches a raw coordinate used by update-all before a PlanItem exists. */

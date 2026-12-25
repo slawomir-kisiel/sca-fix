@@ -21,7 +21,7 @@ Uruchom goal bezpośrednio przez pełne współrzędne pluginu albo po jego
 zainstalowaniu przez lokalny prefix:
 
 ```bash
-mvn pl.sca:sca-fix-maven-plugin:0.7.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
+mvn pl.sca:sca-fix-maven-plugin:0.8.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
 mvn sca-fix:override-review
 mvn sca-fix:scan -DscaFix.updateAll=true -DscaFix.updateLevel=MINOR
 mvn sca-fix:help
@@ -64,7 +64,7 @@ Wartości CLI są dostępne jako właściwości Maven z prefiksem `scaFix.`. Naz
 właściwości używają camelCase; listy pozostają rozdzielane przecinkami. Listy
 z właściwości Maven są scalane z listami odczytanymi z `scaFix.config` oraz
 workspace'u, a duplikaty są usuwane z zachowaniem pierwszej kolejności. Dotyczy
-to `scaFix.projects`, `scaFix.disableStrategy`, `scaFix.updateSkip`, reguł
+to `scaFix.projects`, `scaFix.disableStrategy`, `scaFix.skipLibraries`, reguł
 poziomów i patternów, `scaFix.managedExternalProjects` oraz reguł odrzucania
 wersji. Wartość `scaFix.projects` zastępuje jedynie domyślny zakres `*`, nie
 pozostałe jawnie skonfigurowane selektory.
@@ -74,6 +74,9 @@ pozostałe jawnie skonfigurowane selektory.
 | `--config` | `scaFix.config` | Plik konfiguracji JSON. |
 | `--repository` | `scaFix.repository` | Domyślnie katalog bazowy projektu Maven. |
 | `--projects` | `scaFix.projects` | Zakres projektów do analizy: lista `groupId:artifactId` lub `*`; domyślnie bieżący projekt i jego moduły. |
+| `--skip-projects` | `scaFix.skipProjects` | Końcowo wyklucza projekty dopasowane po `groupId:artifactId`, z wildcardem `*`. |
+| `--folders` | `scaFix.folders` | Dodaje projekty z folderów repozytorium i ich podfolderów. |
+| `--skip-folders` | `scaFix.skipFolders` | Wyklucza projekty z podanych folderów i całych podkatalogów. |
 | `--managed-external-projects` | `scaFix.managedExternalProjects` | Lista zarządzanych zewnętrznych parentów `groupId:artifactId`. |
 | `--workspace-root` | `scaFix.workspaceRoot` | Katalog workspace'ów. |
 | `--poms-root` | `scaFix.pomsRoot` | Katalog cache POM-ów. |
@@ -96,12 +99,12 @@ pozostałe jawnie skonfigurowane selektory.
 | `--cve-override-custom-update-level` | `scaFix.cveOverrideCustomUpdateLevels` | Reguły poziomu używane wyłącznie dla `CVE_OVERRIDE`. |
 | `--version-pattern` | `scaFix.versionPatterns` | Dodatkowy filtr pełnej wersji stosowany po `update-level`; nie zastępuje poziomu ani reguł `custom-update-level`. |
 | `--cve-override-version-pattern` | `scaFix.cveOverrideVersionPatterns` | Dodatkowy filtr pełnej wersji dla `CVE_OVERRIDE`; kandydat CVE musi przejść także wspólny `--version-pattern`. |
-| `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `DEEPEST_PARENT`. Dostępne także `PROJECT` i `DEEPEST_COMMON_PARENT`. |
+| `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `DEEPEST_PARENT`. Dostępne także `PROJECT`. |
 | `--ambiguous-strategy` | `scaFix.ambiguousStrategy` | Wartości `ALL`, `SKIP`, `COMMON_SOURCE`; domyślnie `ALL`. |
 | `--version-info-ttl` | `scaFix.versionInfoTtl` | Domyślnie `R1d,S10m`. |
 | `--threads` | `scaFix.threads` | Dodatnia liczba wątków; domyślnie `1`. |
 | `--disable-strategy` | `scaFix.disableStrategy` | Lista strategii wyłączanych przy apply. |
-| `--update-skip` | `scaFix.updateSkip` | Lista bibliotek pomijanych przy apply. |
+| `--skip-libraries` | `scaFix.skipLibraries` | Lista bibliotek pomijanych przy apply. |
 | `--ignore-local-changes` | `scaFix.ignoreLocalChanges` | Domyślnie `false`; push jest wtedy blokowany. |
 | `--apply` | `scaFix.apply` | Automatyczne zastosowanie planu w komendach, które je obsługują. |
 | `--commit` | `scaFix.commit` | Commit zmian, gdy obsługuje go wybrany goal. |
@@ -116,16 +119,16 @@ pozostałe jawnie skonfigurowane selektory.
 | `--proxy-password` | `scaFix.proxyPassword` | Hasło proxy; nie jest logowane. |
 | `--help` | goal `help` | Wyświetla pomoc i nie uruchamia pipeline'u. |
 
-### Pomijanie aktualizacji przez `scaFix.updateSkip`
+### Pomijanie aktualizacji przez `scaFix.skipLibraries`
 
-`scaFix.updateSkip` przyjmuje listę selektorów bibliotek rozdzielaną przecinkami.
+`scaFix.skipLibraries` przyjmuje listę selektorów bibliotek rozdzielaną przecinkami.
 Selektor może zawierać `groupId`, `groupId:artifactId` albo
 `groupId:artifactId:wzorzecWersji`. Znak `*` oznacza dowolny ciąg znaków w obrębie
 danego pola:
 
 ```bash
 mvn sca-fix:apply -DscaFix.workspace=20261212.1 \
-  -DscaFix.updateSkip=org.legacy:*,org.example:*:3.*
+  -DscaFix.skipLibraries=org.legacy:*,org.example:*:3.*
 ```
 
 Przykłady dopasowania:
@@ -245,7 +248,7 @@ względu na poufność zalecana jest zmienna środowiskowa.
 <plugin>
   <groupId>pl.sca</groupId>
   <artifactId>sca-fix-maven-plugin</artifactId>
-  <version>0.7.0</version>
+  <version>0.8.0</version>
   <configuration>
     <mode>up-to-date</mode>
     <reportSource>file</reportSource>

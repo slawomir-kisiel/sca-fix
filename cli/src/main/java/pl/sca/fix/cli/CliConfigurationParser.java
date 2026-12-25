@@ -18,6 +18,8 @@ import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.report.UpdateLevel;
+import pl.sca.fix.core.report.VersionMatch;
+import pl.sca.fix.core.plan.ValidateChange;
 import pl.sca.fix.core.plan.PlanSkipRule;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.plan.AmbiguousStrategy;
@@ -28,21 +30,21 @@ import pl.sca.fix.core.pipeline.BuildPlatform;
 public final class CliConfigurationParser {
     private static final Logger LOG = LoggerFactory.getLogger(CliConfigurationParser.class);
     private static final Set<String> LIST_KEYS = Set.of(
-            "projects", "disable-strategy", "update-skip", "custom-update-level",
+            "projects", "skip-projects", "folders", "skip-folders", "disable-strategy", "skip-libraries", "custom-update-level",
             "cve-override-custom-update-level", "version-pattern",
             "cve-override-version-pattern", "reject-pattern",
             "cve-override-reject-pattern", "managed-external-projects");
     private static final Set<String> KNOWN = Set.of("schemaVersion", "repository", "projects", "report-source", "report-input",
             "report-output", "plan", "update-level", "ambiguous-strategy", "version-info-ttl",
             "ignore-local-changes", "commit", "push", "override-review", "repair", "workspace-root", "poms-root",
-            "reportAvailable", "apply", "disable-strategy", "update-skip", "cve-override-update-level", "verbose", "proxy-host", "proxy-port", "proxy-username", "proxy-password",
+            "reportAvailable", "apply", "skip-projects", "folders", "skip-folders", "disable-strategy", "skip-libraries", "cve-override-update-level", "verbose", "proxy-host", "proxy-port", "proxy-username", "proxy-password",
             "nvd-api-key", "nvd-api-server-id", "oss-index-server-id", "dependency-check-version", "report-format",
             "custom-update-level", "cve-override-custom-update-level",
             "version-pattern", "cve-override-version-pattern",
             "reject-pattern", "cve-override-reject-pattern",
             "managed-external-projects",
             "parent-property-override-strategy", "threads", "result", "pushBranch", "branch", "pushMode", "platform",
-            "commit-message-pattern");
+            "commit-message-pattern", "version-match", "validate-change");
     private static final Set<String> CONFIG_KEYS = new HashSet<>(KNOWN);
     static { CONFIG_KEYS.add("updateAll"); }
     private static final Map<String, String> CONFIG_ALIASES = Map.ofEntries(
@@ -55,7 +57,9 @@ public final class CliConfigurationParser {
             Map.entry("proxyHost", "proxy-host"), Map.entry("proxyPort", "proxy-port"),
             Map.entry("proxyUsername", "proxy-username"), Map.entry("proxyPassword", "proxy-password"),
             Map.entry("disableStrategy", "disable-strategy"), Map.entry("disabledStrategies", "disable-strategy"),
-            Map.entry("updateSkipLibraries", "update-skip"), Map.entry("cveOverrideUpdateLevel", "cve-override-update-level"),
+            Map.entry("skipProjects", "skip-projects"), Map.entry("folders", "folders"),
+            Map.entry("skipFolders", "skip-folders"),
+            Map.entry("skipLibraries", "skip-libraries"), Map.entry("cveOverrideUpdateLevel", "cve-override-update-level"),
             Map.entry("customUpdateLevels", "custom-update-level"),
             Map.entry("cveOverrideCustomUpdateLevels", "cve-override-custom-update-level"),
             Map.entry("versionPatterns", "version-pattern"),
@@ -76,7 +80,9 @@ public final class CliConfigurationParser {
             Map.entry("branch", "branch"),
             Map.entry("pushMode", "push"),
             Map.entry("updateAll", "updateAll"),
-            Map.entry("commitMessagePattern", "commit-message-pattern"));
+            Map.entry("commitMessagePattern", "commit-message-pattern"),
+            Map.entry("versionMatch", "version-match"),
+            Map.entry("validateChange", "validate-change"));
     private static final Set<String> BOOLEAN = Set.of("ignore-local-changes", "commit", "override-review", "repair", "apply", "updateAll");
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -177,14 +183,14 @@ public final class CliConfigurationParser {
 
     private CliConfiguration build(CliCommand command, ScanMode mode, String workspaceId,
                                    String configFile, Map<String, Object> v) {
-        return new CliConfiguration(command, mode, workspaceId, string(v, "repository"), list(v.get("projects")),
+        return new CliConfiguration(command, mode, workspaceId, string(v, "repository"), listOrEmpty(v.get("projects")),
                 string(v, "report-source"), string(v, "report-input"), string(v, "report-output"),
                 string(v, "plan"), enumValue(UpdateLevel.class, string(v, "update-level"), "update-level"),
                 string(v, "ambiguous-strategy"), string(v, "version-info-ttl"), bool(v, "ignore-local-changes"),
                 bool(v, "commit"), pushBranch(v), bool(v, "override-review"), configFile,
                 Path.of(string(v, "workspace-root")), Path.of(string(v, "poms-root")), bool(v, "verbose"),
                 string(v, "proxy-host"), integer(v, "proxy-port"), string(v, "proxy-username"),
-                string(v, "proxy-password"), bool(v, "apply"), listOrEmpty(v.get("disable-strategy")), listOrEmpty(v.get("update-skip")),
+                string(v, "proxy-password"), bool(v, "apply"), listOrEmpty(v.get("disable-strategy")), listOrEmpty(v.get("skip-libraries")),
                 enumValue(UpdateLevel.class, string(v, "cve-override-update-level"), "cve-override-update-level"),
                 string(v, "nvd-api-key"), string(v, "nvd-api-server-id"), string(v, "oss-index-server-id"),
                 string(v, "dependency-check-version"), string(v, "report-format"),
@@ -200,7 +206,10 @@ public final class CliConfigurationParser {
                 enumValue(BuildPlatform.class, string(v, "platform"), "platform"),
                 listOrEmpty(v.get("reject-pattern")), listOrEmpty(v.get("cve-override-reject-pattern")),
                 string(v, "branch") == null ? pushBranch(v) : string(v, "branch"), pushMode(v),
-                string(v, "commit-message-pattern"), bool(v, "repair"));
+                string(v, "commit-message-pattern"), bool(v, "repair"),
+                enumValue(VersionMatch.class, string(v, "version-match"), "version-match"),
+                enumValue(ValidateChange.class, string(v, "validate-change"), "validate-change"),
+                listOrEmpty(v.get("skip-projects")), listOrEmpty(v.get("folders")), listOrEmpty(v.get("skip-folders")));
     }
 
     private void validate(CliCommand command, ScanMode mode, String workspaceId, boolean workspaceOptionSeen, Map<String, Object> v) {
@@ -220,8 +229,16 @@ public final class CliConfigurationParser {
         catch (IllegalArgumentException exception) {
             error("INVALID_VALUE", "ambiguous-strategy", "Supported values: ALL, SKIP, COMMON_SOURCE");
         }
-        try { PlanSkipRule.parseAll(listOrEmpty(v.get("update-skip"))); }
-        catch (IllegalArgumentException exception) { error("INVALID_VALUE", "update-skip", exception.getMessage()); }
+        try { enumValue(VersionMatch.class, string(v, "version-match"), "version-match"); }
+        catch (IllegalArgumentException exception) {
+            error("INVALID_VALUE", "version-match", "Supported values: EXACT, IGNORE");
+        }
+        try { enumValue(ValidateChange.class, string(v, "validate-change"), "validate-change"); }
+        catch (IllegalArgumentException exception) {
+            error("INVALID_VALUE", "validate-change", "Supported values: ALWAYS, NEVER");
+        }
+        try { PlanSkipRule.parseAll(listOrEmpty(v.get("skip-libraries"))); }
+        catch (IllegalArgumentException exception) { error("INVALID_VALUE", "skip-libraries", exception.getMessage()); }
         try {
             CustomUpdateLevelRules.parse(listOrEmpty(v.get("custom-update-level")));
             CustomUpdateLevelRules.parse(listOrEmpty(v.get("cve-override-custom-update-level")));
@@ -270,7 +287,7 @@ public final class CliConfigurationParser {
     private Map<String, Object> defaults() {
         Map<String, Object> values = new HashMap<>();
         values.put("repository", ".");
-        values.put("projects", List.of("*")); values.put("update-level", "MINOR");
+        values.put("projects", List.of()); values.put("update-level", "MINOR");
         values.put("ambiguous-strategy", "ALL"); values.put("version-info-ttl", "R1d,S10m");
         values.put("ignore-local-changes", false); values.put("commit", false); values.put("override-review", false);
         values.put("repair", false);
@@ -279,6 +296,8 @@ public final class CliConfigurationParser {
         values.put("threads", 1);
         values.put("updateAll", false);
         values.put("platform", "MAVEN");
+        values.put("version-match", "EXACT");
+        values.put("validate-change", "NEVER");
         return values;
     }
 

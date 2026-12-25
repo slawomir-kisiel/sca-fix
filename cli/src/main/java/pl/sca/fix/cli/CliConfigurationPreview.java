@@ -79,15 +79,19 @@ public final class CliConfigurationPreview {
                 new String[]{"--version-pattern <lista>", "Filtr zgodności pełnej wersji biblioteki."},
                 new String[]{"--cve-override-version-pattern <lista>", "Filtr zgodności pełnej wersji dla CVE_OVERRIDE."},
                 new String[]{"--managed-external-projects <lista>", "Zarządzane zewnętrzne projekty groupId:artifactId; wildcardy, lista po przecinku."},
-                new String[]{"--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT", "Miejsce tworzenia override property parenta; domyślnie DEEPEST_PARENT."},
+                new String[]{"--skip-projects <lista>", "Wyklucza projekty groupId:artifactId po zastosowaniu zakresu."},
+                new String[]{"--folders <lista>", "Dodaje projekty z folderów repozytorium rekurencyjnie."},
+                new String[]{"--skip-folders <lista>", "Wyklucza projekty znajdujące się w folderach i podfolderach."},
+                new String[]{"--parent-property-override-strategy PROJECT|DEEPEST_PARENT", "Miejsce tworzenia override property parenta; domyślnie DEEPEST_PARENT."},
                 new String[]{"--ambiguous-strategy ALL|SKIP|COMMON_SOURCE", "Strategia obsługi niejednoznacznych wystąpień; domyślnie ALL."},
                 new String[]{"--version-info-ttl <R1d,S10m>", "TTL cache wersji release/snapshot."},
+                new String[]{"--validate-change ALWAYS|NEVER", "Walidacja techniczna każdej zmiany; domyślnie NEVER."},
                 new String[]{"--threads <liczba>", "Rownolegla analiza projektow Maven (domyslnie 1)."},
                 new String[]{"--commit-message-pattern <wzorzec>", "Wzorzec komunikatu Git commit z obsĹ‚ugÄ… znacznikĂłw planu i wykonania."},
                 new String[]{"--override-review", "Dodaje etap OverrideReview do pełnego scan."},
                 new String[]{"--apply", "Po planowaniu automatycznie stosuje plan; scan obsługuje też --commit i --push."},
                 new String[]{"--disable-strategy <lista>", "Wyłącza strategie podczas apply, np. CVE_OVERRIDE,DIRECT_DEPENDENCY."},
-                new String[]{"--update-skip <lista>", "Pomija biblioteki podczas apply, np. com.google.guava,org.apache:commons4,org.wso2:test-unit:3.*"},
+                new String[]{"--skip-libraries <lista>", "Pomija biblioteki podczas apply, np. com.google.guava,org.apache:commons4,org.wso2:test-unit:3.*"},
                 new String[]{"--continue <workspace-id>", "Wznawia workspace z config.json."},
                 new String[]{"--restart <workspace-id>", "Tworzy nowy workspace na podstawie istniejącego."}));
         System.out.println();
@@ -173,15 +177,19 @@ public final class CliConfigurationPreview {
         System.out.println("  --version-pattern <lista>   Filtr zgodności pełnej wersji biblioteki.");
         System.out.println("  --cve-override-version-pattern <lista>   Filtr zgodności pełnej wersji dla CVE_OVERRIDE.");
         System.out.println("  --managed-external-projects <lista>   Zewnętrzne projekty groupId:artifactId, lista po przecinku.");
-        System.out.println("  --parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT (domyślnie DEEPEST_PARENT)");
+        System.out.println("  --skip-projects <lista>         Wyklucza projekty groupId:artifactId po zastosowaniu zakresu.");
+        System.out.println("  --folders <lista>               Dodaje projekty z folderów repozytorium rekurencyjnie.");
+        System.out.println("  --skip-folders <lista>          Wyklucza projekty z folderów i podfolderów.");
+        System.out.println("  --parent-property-override-strategy PROJECT|DEEPEST_PARENT (domyślnie DEEPEST_PARENT)");
         System.out.println("  --ambiguous-strategy ALL|SKIP|COMMON_SOURCE (domyślnie ALL)");
         System.out.println("  --version-info-ttl <R1d,S10m>  TTL cache wersji release/snapshot.");
+        System.out.println("  --validate-change ALWAYS|NEVER  Walidacja techniczna każdej zmiany; domyślnie NEVER.");
         System.out.println("  --threads <liczba>              Rownolegla analiza projektow Maven (domyslnie 1).");
         System.out.println("  --commit-message-pattern <wzorzec>  Wzorzec komunikatu Git commit z obsĹ‚ugÄ… znacznikĂłw planu i wykonania.");
         System.out.println("  --override-review              Dodaje etap OverrideReview do pełnego scan.");
         System.out.println("  --apply                        Po planowaniu automatycznie stosuje plan; scan obsługuje też --commit i --push.");
         System.out.println("  --disable-strategy <lista>    Wyłącza strategie podczas apply, np. CVE_OVERRIDE,DIRECT_DEPENDENCY.");
-        System.out.println("  --update-skip <lista>         Pomija biblioteki podczas apply, np. com.google.guava,org.apache:commons4,org.wso2:test-unit:3.*");
+        System.out.println("  --skip-libraries <lista>      Pomija biblioteki podczas apply, np. com.google.guava,org.apache:commons4,org.wso2:test-unit:3.*");
         System.out.println("  --continue <workspace-id>      Wznawia workspace z config.json.");
         System.out.println("  --restart <workspace-id>       Tworzy nowy workspace na podstawie istniejącego.");
         System.out.println();

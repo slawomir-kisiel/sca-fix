@@ -50,23 +50,28 @@ public final class AutomaticPlanningPreview {
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
         MavenPort maven = new MavenProcessAdapter(new SystemProcessRunner(hasFlag(args, "verbose")), files,
                 MavenToolConfiguration.defaults(windows));
-        PlanningService planner = new PlanningService(files, maven,
-                Path.of(options.getOrDefault("probe-output", "target/scafix/planning-preview")));
         UpdateLevel updateLevel = UpdateLevel.parse(options.getOrDefault("update-level", "MINOR"));
-        PlanningOverrideReviewResult review = hasFlag(args, "override-review")
-                ? planner.reviewOverrides(projects, List.of(), versions, repository, options.get("commit-sha"),
-                        UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
-                        patterns(options.get("cve-override-version-pattern")))
-                : null;
-        AutomaticPlanningResult result = planner.plan(report, correlation, projects, List.of(),
-                PlanningVersionCatalog.complete(versions),
-                repository, options.get("commit-sha"), updateLevel,
-                UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH")),
-                AmbiguousStrategy.parse(options.getOrDefault("ambiguous-strategy", "ALL")),
-                ParentPropertyOverrideStrategy.valueOf(options.getOrDefault("parent-property-override-strategy", "DEEPEST_PARENT")
-                        .toUpperCase()), hasFlag(args, "override-review"), review,
-                    CustomUpdateLevelRules.empty(), CustomUpdateLevelRules.empty(),
-                    patterns(options.get("version-pattern")), patterns(options.get("cve-override-version-pattern")));
+        UpdateLevel cveLevel = UpdateLevel.parse(options.getOrDefault("cve-override-update-level", "PATCH"));
+        PipelineVersionPolicy versionPolicy = new PipelineVersionPolicy(updateLevel,
+                CustomUpdateLevelRules.empty(), patterns(options.get("version-pattern")), RejectPatternRules.empty(),
+                cveLevel, CustomUpdateLevelRules.empty(), patterns(options.get("cve-override-version-pattern")),
+                RejectPatternRules.empty(), new pl.sca.fix.core.maven.VersionRecommendationService());
+        TransactionalPlanningService planner = new TransactionalPlanningService(
+                TransactionalPlanningService.Dependencies.defaults(files, maven));
+        TransactionalPlanningService.Result planned = planner.plan(new TransactionalPlanningService.Request(
+                report, correlation, projects, List.of(), PlanningVersionCatalog.complete(versions), repository,
+                repository.resolve("target/scafix/poms"), versionPolicy, options.get("commit-sha"),
+                ParentPropertyOverrideStrategy.valueOf(options
+                        .getOrDefault("parent-property-override-strategy", "DEEPEST_PARENT").toUpperCase()), false));
+        PlanDocument plan = new PlanDocument(1, "preview", java.time.Instant.now(),
+                new PlanRepository(repository.toString(), options.get("commit-sha")), updateLevel,
+                planned.items(), planned.warnings(), planned.errors());
+        AutomaticPlanningResult result = new AutomaticPlanningResult(plan,
+                new PlanningSummary(report == null ? 0 : report.cves().size(),
+                        report == null ? 0 : report.vulnerableLibraries().size(),
+                        correlation == null ? 0 : correlation.entries().stream()
+                                .mapToInt(item -> item.occurrences().size()).sum(),
+                        planned.items().size(), 0, planned.warnings()));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();
         Files.createDirectories(output.getParent());
         Files.write(output, new PlanDocumentJsonCodec().write(result.plan()));

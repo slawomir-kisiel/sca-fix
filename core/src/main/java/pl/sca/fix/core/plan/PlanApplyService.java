@@ -213,7 +213,8 @@ public final class PlanApplyService {
     private static PlanItem copy(PlanItem item, String status, String errorMessage) {
         return new PlanItem(item.itemId(), item.project(), item.artifact(), item.currentVersion(), item.targetVersion(),
                 item.strategy(), item.finding(), item.pomSha256(), item.baseCommitSha(), status,
-                item.warnings(), item.errors(), item.details(), errorMessage);
+                item.warnings(), item.errors(), item.details(), errorMessage, item.vulnerableArtifact(),
+                item.directRoot());
     }
 
     private static List<PlanIssue> merge(List<PlanIssue> left, List<PlanIssue> right) {

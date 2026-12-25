@@ -27,6 +27,23 @@ class CliConfigurationParserTest {
     }
 
     @Test
+    void rejectsPreviousSkipLibrariesNames() {
+        CliConfigException cliException = assertThrows(CliConfigException.class,
+                () -> parser.parse("apply", "--repository", temp.toString(), "--update-skip", "org.example:skip"));
+        assertEquals("UNKNOWN_ARGUMENT", cliException.code());
+
+        Path config = temp.resolve("old-skip.json");
+        try {
+            Files.writeString(config, "{\"updateSkipLibraries\":[\"org.example:skip\"]}");
+        } catch (Exception exception) {
+            throw new RuntimeException(exception);
+        }
+        CliConfigException configException = assertThrows(CliConfigException.class,
+                () -> parser.parse("apply", "--repository", temp.toString(), "--config", config.toString()));
+        assertEquals("UNKNOWN_CONFIG_KEY", configException.code());
+    }
+
+    @Test
     void defaultsAmbiguousStrategyToAllAndRejectsRemovedValues() {
         CliConfiguration result = parser.parse("scan", "--repository", temp.toString(), "--update-all");
         assertEquals("ALL", result.ambiguousStrategy());
@@ -35,6 +52,38 @@ class CliConfigurationParserTest {
                 () -> parser.parse("scan", "--repository", temp.toString(), "--update-all",
                         "--ambiguous-strategy", "SHALLOWEST"));
         assertEquals("INVALID_VALUE", exception.code());
+    }
+
+    @Test
+    void parsesProjectAdditiveAndExclusionFilters() {
+        CliConfiguration result = parser.parse("scan", "--repository", temp.toString(), "--report-source", "file",
+                "--report-input", "report.json",
+                "--projects", "com.example:api", "--folders", "services,shared",
+                "--skip-projects", "com.example:test-*", "--skip-folders", "fixtures");
+
+        assertEquals(List.of("com.example:api"), result.projects());
+        assertEquals(List.of("services", "shared"), result.folders());
+        assertEquals(List.of("com.example:test-*"), result.skipProjects());
+        assertEquals(List.of("fixtures"), result.skipFolders());
+    }
+
+    @Test
+    void parsesProjectFiltersFromJsonConfiguration() throws Exception {
+        Path config = temp.resolve("project-filters.json");
+        Files.writeString(config, """
+                {
+                  "skipProjects": ["com.example:test-*"],
+                  "folders": ["services"],
+                  "skipFolders": ["fixtures"]
+                }
+                """);
+
+        CliConfiguration result = parser.parse("override-review", "--repository", temp.toString(),
+                "--config", config.toString());
+
+        assertEquals(List.of("com.example:test-*"), result.skipProjects());
+        assertEquals(List.of("services"), result.folders());
+        assertEquals(List.of("fixtures"), result.skipFolders());
     }
 
     @Test
@@ -245,7 +294,7 @@ class CliConfigurationParserTest {
         Files.writeString(config, """
                 {
                   "disableStrategy": ["CVE_OVERRIDE"],
-                  "updateSkipLibraries": ["org.example:skip"],
+                  "skipLibraries": ["org.example:skip"],
                   "cveOverrideCustomUpdateLevels": ["org.example:override:PATCH"],
                   "versionPatterns": ["org.example:one:.*"],
                   "cveOverrideVersionPatterns": ["org.example:two:.*"],
@@ -256,7 +305,7 @@ class CliConfigurationParserTest {
 
         CliConfiguration result = parser.parse("apply", "--repository", "checkout", "--plan", "plan.json",
                 "--config", config.toString(), "--disable-strategy", "DIRECT_DEPENDENCY",
-                "--update-skip", "org.example:skip,org.example:other",
+                "--skip-libraries", "org.example:skip,org.example:other",
                 "--cve-override-custom-update-level", "org.example:second:MINOR",
                 "--version-pattern", "org.example:two:.*",
                 "--cve-override-version-pattern", "org.example:three:.*",
@@ -341,10 +390,10 @@ class CliConfigurationParserTest {
         CliConfiguration defaults = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json");
         CliConfiguration configured = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
-                "--report-input", "report.json", "--parent-property-override-strategy", "DEEPEST_COMMON_PARENT");
+                "--report-input", "report.json", "--parent-property-override-strategy", "DEEPEST_PARENT");
 
         assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT, defaults.parentPropertyOverrideStrategy());
-        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT,
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT,
                 configured.parentPropertyOverrideStrategy());
         CliConfigException invalid = assertThrows(CliConfigException.class,
                 () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",
@@ -368,7 +417,7 @@ class CliConfigurationParserTest {
         CliConfiguration result = parser.parse("override-review", "--repository", "checkout");
         assertEquals(CliCommand.OVERRIDE_REVIEW, result.command());
         assertFalse(result.overrideReview());
-        assertTrue(result.projects().contains("*"));
+        assertTrue(result.projects().isEmpty());
     }
 
     @Test
@@ -436,7 +485,7 @@ class CliConfigurationParserTest {
     @Test
     void parsesSkipLibraryDescriptors() {
         CliConfiguration result = parser.parse("apply", "--plan", "plan.json", "--repository", "checkout",
-                "--update-skip", "com.google.guava,org.apache:collections4,org.wso2:test-unit:3.");
+                "--skip-libraries", "com.google.guava,org.apache:collections4,org.wso2:test-unit:3.");
 
         assertEquals(java.util.List.of("com.google.guava", "org.apache:collections4", "org.wso2:test-unit:3."),
                 result.skipLibraries());
@@ -530,7 +579,7 @@ class CliConfigurationParserTest {
     @Test
     void rejectsMalformedSkipLibraryDescriptor() {
         CliConfigException exception = assertThrows(CliConfigException.class,
-                () -> parser.parse("apply", "--plan", "plan.json", "--repository", "checkout", "--update-skip", "org:a:b:c"));
+                () -> parser.parse("apply", "--plan", "plan.json", "--repository", "checkout", "--skip-libraries", "org:a:b:c"));
         assertEquals("INVALID_VALUE", exception.code());
     }
 
@@ -677,5 +726,58 @@ class CliConfigurationParserTest {
         CliConfigException exception = org.junit.jupiter.api.Assertions.assertThrows(CliConfigException.class,
                 () -> parser.parse("apply", "--plan", "plan.json", "--commit-message-pattern", "${unknown}"));
         assertEquals("commit-message-pattern", exception.parameter());
+    }
+
+    @Test
+    void defaultsVersionMatchToExactAndParsesIgnore() {
+        assertEquals(pl.sca.fix.core.report.VersionMatch.EXACT,
+                parser.parse("scan", "--repository", ".", "--override-review").versionMatch());
+        assertEquals(pl.sca.fix.core.report.VersionMatch.IGNORE,
+                parser.parse("scan", "--repository", ".", "--override-review", "--version-match", "IGNORE").versionMatch());
+    }
+
+    @Test
+    void parsesVersionMatchFromCamelCaseConfiguration() throws Exception {
+        Path config = temp.resolve("version-match.json");
+        Files.writeString(config, "{\"versionMatch\":\"IGNORE\"}");
+
+        assertEquals(pl.sca.fix.core.report.VersionMatch.IGNORE,
+                parser.parse("scan", "--repository", ".", "--override-review", "--config", config.toString()).versionMatch());
+    }
+
+    @Test
+    void rejectsUnsupportedVersionMatch() {
+        CliConfigException exception = org.junit.jupiter.api.Assertions.assertThrows(CliConfigException.class,
+                () -> parser.parse("scan", "--repository", ".", "--version-match", "RELAXED"));
+        assertEquals("version-match", exception.parameter());
+    }
+
+    @Test
+    void defaultsValidateChangeToNeverAndParsesAlwaysAndNever() {
+        assertEquals(pl.sca.fix.core.plan.ValidateChange.NEVER,
+                parser.parse("scan", "--repository", ".", "--override-review").validateChange());
+        assertEquals(pl.sca.fix.core.plan.ValidateChange.ALWAYS,
+                parser.parse("scan", "--repository", ".", "--override-review",
+                        "--validate-change", "always").validateChange());
+        assertEquals(pl.sca.fix.core.plan.ValidateChange.NEVER,
+                parser.parse("scan", "--repository", ".", "--override-review",
+                        "--validate-change", "never").validateChange());
+    }
+
+    @Test
+    void parsesValidateChangeFromCamelCaseConfiguration() throws Exception {
+        Path config = temp.resolve("validate-change.json");
+        Files.writeString(config, "{\"validateChange\":\"NEVER\"}");
+
+        assertEquals(pl.sca.fix.core.plan.ValidateChange.NEVER,
+                parser.parse("scan", "--repository", ".", "--override-review",
+                        "--config", config.toString()).validateChange());
+    }
+
+    @Test
+    void rejectsUnsupportedValidateChange() {
+        CliConfigException exception = org.junit.jupiter.api.Assertions.assertThrows(CliConfigException.class,
+                () -> parser.parse("scan", "--repository", ".", "--validate-change", "SOMETIMES"));
+        assertEquals("validate-change", exception.parameter());
     }
 }

@@ -113,6 +113,34 @@ class PlanningVersionRequirementsTest {
                 List.of(app, other), repository).stream().map(PlanningVersionRequirements.SharedPropertyLibrary::key).toList());
     }
 
+    @Test
+    void reusesIndexForEquivalentPlanningProjectInstances() throws Exception {
+        PlanningProject app = project("app", "com.example", "app", "one.version", "org.one", "library-one");
+        PlanningProject equivalent = new PlanningProject(app.projectId(), app.pomPath(), app.effectivePom(), true);
+        var requirements = new PlanningVersionRequirements(new NioFileSystemAdapter());
+        var source = new VersionSourceResolver(new NioFileSystemAdapter()).resolve(
+                library("org.one", "library-one"), app, List.of(app), repository);
+
+        requirements.librariesFor(source, List.of(app), repository);
+        requirements.librariesFor(source, List.of(equivalent), repository);
+
+        assertEquals(1, requirements.indexBuildCount());
+    }
+
+    @Test
+    void rebuildsIndexAfterExplicitInvalidation() throws Exception {
+        PlanningProject app = project("app", "com.example", "app", "one.version", "org.one", "library-one");
+        var requirements = new PlanningVersionRequirements(new NioFileSystemAdapter());
+        var source = new VersionSourceResolver(new NioFileSystemAdapter()).resolve(
+                library("org.one", "library-one"), app, List.of(app), repository);
+
+        requirements.librariesFor(source, List.of(app), repository);
+        requirements.invalidate();
+        requirements.librariesFor(source, List.of(app), repository);
+
+        assertEquals(2, requirements.indexBuildCount());
+    }
+
     private PlanningProject project(String directory, String group, String artifact, String property,
                                     String dependencyGroup, String dependencyArtifact) throws Exception {
         Path dir = Files.createDirectories(repository.resolve(directory));

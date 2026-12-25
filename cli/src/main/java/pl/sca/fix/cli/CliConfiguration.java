@@ -7,6 +7,8 @@ import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.ParentPropertyOverrideStrategy;
 import pl.sca.fix.core.report.UpdateLevel;
+import pl.sca.fix.core.report.VersionMatch;
+import pl.sca.fix.core.plan.ValidateChange;
 import pl.sca.fix.core.pipeline.BuildPlatform;
 
 /** Immutable, validated CLI input. It contains no backend or Spring types. */
@@ -59,7 +61,12 @@ public record CliConfiguration(
         String branch,
         String pushMode,
         String commitMessagePattern,
-        boolean repair) {
+        boolean repair,
+        VersionMatch versionMatch,
+        ValidateChange validateChange,
+        List<String> skipProjects,
+        List<String> folders,
+        List<String> skipFolders) {
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
                             List<String> projects, String reportSource, String reportInput, String reportOutput,
                             String plan, UpdateLevel updateLevel, String ambiguousStrategy, String versionInfoTtl,
@@ -77,7 +84,8 @@ public record CliConfiguration(
                 proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel, nvdApiKey,
                 nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
                 parentPropertyOverrideStrategy, threads, resultMode, updateAll, List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN,
-                List.of(), List.of(), null, null, null, false);
+                List.of(), List.of(), null, null, null, false, VersionMatch.EXACT, ValidateChange.NEVER,
+                List.of(), List.of(), List.of());
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -96,7 +104,8 @@ public record CliConfiguration(
                 proxyUsername, proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
                 nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
                 parentPropertyOverrideStrategy, 1, CliResultMode.SUCCESS, false,
-                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false);
+                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false,
+                VersionMatch.EXACT, ValidateChange.NEVER, List.of(), List.of(), List.of());
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -115,7 +124,8 @@ public record CliConfiguration(
                 proxyUsername, proxyPassword, apply, disabledStrategies, skipLibraries, cveOverrideUpdateLevel,
                 nvdApiKey, nvdApiServerId, ossIndexServerId, dependencyCheckVersion, reportFormat,
                 parentPropertyOverrideStrategy, threads, CliResultMode.SUCCESS, false,
-                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false);
+                List.of(), List.of(), List.of(), List.of(), List.of(), BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false,
+                VersionMatch.EXACT, ValidateChange.NEVER, List.of(), List.of(), List.of());
     }
 
     public CliConfiguration(CliCommand command, ScanMode scanMode, String workspaceId, String repository,
@@ -128,7 +138,8 @@ public record CliConfiguration(
                 overrideReview, configFile, workspaceRoot, pomsRoot, verbose, null, null, null, null, false, List.of(), List.of(), UpdateLevel.PATCH,
                 null, "nvd", "ossindex", "12.1.9", "json", ParentPropertyOverrideStrategy.DEEPEST_PARENT, 1,
                 CliResultMode.SUCCESS, false, List.of(), List.of(), List.of(), List.of(), List.of(),
-                BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false);
+                BuildPlatform.MAVEN, List.of(), List.of(), null, null, null, false, VersionMatch.EXACT,
+                ValidateChange.NEVER, List.of(), List.of(), List.of());
     }
 
     public CliConfiguration {
@@ -165,7 +176,18 @@ public record CliConfiguration(
         reportFormat = reportFormat == null || reportFormat.isBlank() ? "json" : reportFormat.trim();
         parentPropertyOverrideStrategy = parentPropertyOverrideStrategy == null
                 ? ParentPropertyOverrideStrategy.DEEPEST_PARENT : parentPropertyOverrideStrategy;
+        versionMatch = versionMatch == null ? VersionMatch.EXACT : versionMatch;
+        validateChange = validateChange == null ? ValidateChange.NEVER : validateChange;
+        skipProjects = cleanList(skipProjects);
+        folders = cleanList(folders);
+        skipFolders = cleanList(skipFolders);
         resultMode = resultMode == null ? CliResultMode.SUCCESS : resultMode;
         if (threads < 1) throw new IllegalArgumentException("threads must be at least 1");
+    }
+
+    private static List<String> cleanList(List<String> values) {
+        return values == null ? List.of() : values.stream()
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim).distinct().toList();
     }
 }

@@ -11,6 +11,7 @@
   <packaging>pom</packaging>
   <properties>
     <v4.version>4.0.2</v4.version>
+    <cve-override.v2.version>2.0.2</cve-override.v2.version>
   </properties>
   <dependencies>
     <dependency>
@@ -27,4 +28,13 @@
       <version>${v4.version}</version>
     </dependency>
   </dependencies>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>scafixfixture.g1</groupId>
+        <artifactId>v2</artifactId>
+        <version>${cve-override.v2.version}</version>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
 </project>
