@@ -118,6 +118,11 @@ public final class PlanningSourceTransaction {
     public String originalHash(Path source) {
         return originalHashes.get(normalize(source));
     }
+
+    /** Returns the hash expected for the current cumulative transaction state. */
+    public String expectedHash(Path source) {
+        return expectedHashes.get(normalize(source));
+    }
     public State state() { return state; }
     public void fail() { state = State.FAILED; }
 

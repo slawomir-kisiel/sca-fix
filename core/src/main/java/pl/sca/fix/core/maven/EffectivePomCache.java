@@ -2,8 +2,12 @@ package pl.sca.fix.core.maven;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import pl.sca.fix.core.discovery.MavenPomParser;
 import pl.sca.fix.core.discovery.ParentDescriptor;
@@ -45,12 +49,23 @@ public final class EffectivePomCache {
     private Loaded loadLocked(EffectivePomCacheRequest request, PomDescriptor descriptor) {
         CachePaths paths = descriptor.hasCompleteCoordinates()
                 ? paths(request, descriptor) : findCachedPaths(request);
+        // MavenPomParser may complete groupId/version from the parent.  Those
+        // coordinates are useful for parsing the source POM, but they are not
+        // necessarily the coordinates of the effective model (the effective
+        // model may still resolve a different artifactId or inherited identity).
+        // If the source-coordinate cache slot is absent, recover the entry by
+        // its source POM path before invoking Maven again.
+        if (paths != null && (!fileSystem.exists(paths.xml()) || !fileSystem.exists(paths.json()))) {
+            CachePaths sourcePaths = findCachedPaths(request);
+            if (sourcePaths != null) paths = sourcePaths;
+        }
         if (!request.forceRefresh() && paths != null && fileSystem.exists(paths.xml()) && fileSystem.exists(paths.json())) {
             EffectivePom cached = json.read(paths.json());
             if (isFresh(cached, request.repositoryRoot())) return new Loaded(cached, paths, true);
         }
 
-        Path temporaryXml = request.cacheRoot().resolve(".tmp-effective-pom-" + System.nanoTime() + ".xml");
+        fileSystem.createDirectories(request.cacheRoot());
+        Path temporaryXml = fileSystem.createTempFile(request.cacheRoot(), ".tmp-effective-pom-", ".xml");
         try {
             maven.generateEffectivePom(new MavenEffectivePomRequest(request.pomFile(), temporaryXml));
             EffectivePomParser.Parsed parsed = parser.parse(temporaryXml);
@@ -87,10 +102,11 @@ public final class EffectivePomCache {
                                                      PomDescriptor initial,
                                                      EffectivePomParser.Parsed effective) {
         List<EffectivePom.PomSource> result = new ArrayList<>();
+        Map<String, Path> repositoryPoms = repositoryPomIndex(request.repositoryRoot());
         PomDescriptor current = initial;
         Path currentPath = request.pomFile().toAbsolutePath().normalize();
         boolean currentLocal = true;
-        java.util.Set<String> visited = new java.util.HashSet<>();
+        Set<String> visited = new HashSet<>();
         boolean first = true;
         while (current != null && visited.add((first ? effective.groupId() : current.groupId()) + ":"
                 + (first ? effective.artifactId() : current.artifactId()) + ":"
@@ -109,12 +125,11 @@ public final class EffectivePomCache {
             first = false;
             ParentDescriptor parent = current.parent();
             if (parent == null || !parent.complete()) break;
-            Path relativeParent = currentLocal && !parent.relativePath().isBlank()
-                    ? absolute.getParent().resolve(parent.relativePath()).normalize() : null;
-            if (relativeParent != null && relativeParent.startsWith(request.repositoryRoot())
-                    && fileSystem.exists(relativeParent)) {
-                currentPath = relativeParent;
-                current = pomParser.parse(request.repositoryRoot(), request.repositoryRoot().relativize(relativeParent));
+            String parentKey = parent.groupId() + ":" + parent.artifactId();
+            Path repositoryParent = repositoryPoms.get(parentKey);
+            if (repositoryParent != null) {
+                currentPath = repositoryParent;
+                current = pomParser.parse(request.repositoryRoot(), request.repositoryRoot().relativize(repositoryParent));
                 currentLocal = true;
                 continue;
             }
@@ -138,6 +153,32 @@ public final class EffectivePomCache {
             currentLocal = false;
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * Indexes every source POM in the checkout by its complete GAV. The index
+     * deliberately does not depend on Maven's relativePath convention: the
+     * repository structure and the declared coordinates are the source of
+     * truth for local projects.
+     */
+    private Map<String, Path> repositoryPomIndex(Path repositoryRoot) {
+        Map<String, Path> result = new HashMap<>();
+        for (Path pom : fileSystem.listFiles(repositoryRoot)) {
+            if (!"pom.xml".equalsIgnoreCase(String.valueOf(pom.getFileName()))) continue;
+            try {
+                Path absolute = pom.toAbsolutePath().normalize();
+                PomDescriptor descriptor = pomParser.parse(repositoryRoot,
+                        repositoryRoot.toAbsolutePath().normalize().relativize(absolute));
+                if (descriptor.hasCompleteCoordinates()) {
+                    result.putIfAbsent(descriptor.groupId() + ":" + descriptor.artifactId(),
+                            absolute);
+                }
+            } catch (RuntimeException ignored) {
+                // A non-project or incomplete POM must not prevent another
+                // project from obtaining its parent chain.
+            }
+        }
+        return result;
     }
 
     private static Path externalPomPath(ParentDescriptor parent) {

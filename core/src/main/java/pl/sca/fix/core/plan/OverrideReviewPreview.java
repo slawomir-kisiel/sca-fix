@@ -36,11 +36,12 @@ public final class OverrideReviewPreview {
         boolean windows = System.getProperty("os.name", "").toLowerCase().contains("win");
         MavenPort maven = new MavenProcessAdapter(new SystemProcessRunner(hasFlag(args, "verbose")), new NioFileSystemAdapter(),
                 MavenToolConfiguration.defaults(windows));
-        PlanningService planner = new PlanningService(new NioFileSystemAdapter(), maven,
+        OverrideReviewService planner = new OverrideReviewService(new NioFileSystemAdapter(), maven,
                 Path.of(options.getOrDefault("probe-output", "target/scafix/override-review")));
-        PlanningOverrideReviewResult review = planner.reviewOverrides(projects, List.of(), Map.of(), repository,
+        PlanningOverrideReviewResult review = planner.review(projects, List.of(), Map.of(), repository,
                 options.get("commit-sha"), UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")),
-                UpdateLevelPatternRules.parse(patterns(options.get("cve-override-version-pattern"))));
+                UpdateLevelPatternRules.parse(patterns(options.get("cve-override-version-pattern"))),
+                RejectPatternRules.empty(), CustomUpdateLevelRules.empty(), null);
         AutomaticPlanningResult result = planner.reviewOnly(review, repository, options.get("commit-sha"),
                 UpdateLevel.parse(options.getOrDefault("update-level", "MINOR")));
         Path output = Path.of(options.getOrDefault("output", "plan.json")).toAbsolutePath().normalize();

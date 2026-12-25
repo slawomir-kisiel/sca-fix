@@ -232,6 +232,11 @@ public final class PortTestDoubles {
         }
 
         @Override
+        public Path createTempFile(Path directory, String prefix, String suffix) {
+            return io(() -> Files.createTempFile(directory, prefix, suffix));
+        }
+
+        @Override
         public void writeBytes(Path path, byte[] content) {
             io(() -> Files.write(path, content));
         }
@@ -323,6 +328,9 @@ public final class PortTestDoubles {
         @Override public boolean isDirectory(Path path) { return delegate.isDirectory(path); }
         @Override public byte[] readBytes(Path path) { return delegate.readBytes(path); }
         @Override public void createDirectories(Path path) { delegate.createDirectories(path); }
+        @Override public Path createTempFile(Path directory, String prefix, String suffix) {
+            return delegate.createTempFile(directory, prefix, suffix);
+        }
         @Override public void writeBytes(Path path, byte[] content) { delegate.writeBytes(path, content); }
         @Override public void writeAtomically(Path path, byte[] content) {
             throw new PortException(PortException.Kind.IO, "simulated atomic write failure");

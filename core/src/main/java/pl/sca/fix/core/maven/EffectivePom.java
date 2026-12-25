@@ -60,6 +60,16 @@ public record EffectivePom(
         return Collections.unmodifiableMap(index);
     }
 
+    /** Finds the effective dependency-management entry for a group/artifact pair. */
+    @JsonIgnore
+    public Dependency findDependencyManagement(String groupId, String artifactId) {
+        return dependencyManagement.stream()
+                .filter(dependency -> Objects.equals(groupId, dependency.groupId())
+                        && Objects.equals(artifactId, dependency.artifactId()))
+                .findFirst()
+                .orElse(null);
+    }
+
     private static void add(Map<String, List<IndexedDependency>> index, String section,
                             Dependency dependency) {
         index.computeIfAbsent(dependency.key(), ignored -> new ArrayList<>())

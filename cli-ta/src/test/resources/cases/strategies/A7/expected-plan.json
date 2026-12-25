@@ -25,16 +25,9 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCIES",
-      "sourceCoordinates" : "scafixfixture.a7:app",
-      "sourcePomPath" : "pom.xml",
+      "changeKey" : "scafixfixture.a7:app:1.0.0|PROPERTY|a.version",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "propertyName" : "a.version",
-      "versionExpression" : "${a.version}",
-      "affectedLibraries" : "scafixfixture.a7:library:1.0.0,scafixfixture.a7:library:1.1.0",
-      "affectedCves" : "CVE-2026-1070",
-      "occurrencePaths" : "scafixfixture.a7:app:1.0.0/0",
-      "sourceOwnership" : "ANALYZED_PROJECT",
-      "propertyOwnership" : "ANALYZED_PROJECT",
       "targetElements" : "/project/properties/a.version"
     },
     "errorMessage" : null

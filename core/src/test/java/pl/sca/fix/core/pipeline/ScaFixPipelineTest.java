@@ -156,14 +156,14 @@ class ScaFixPipelineTest {
         PipelineRequest configured = new PipelineRequest("ws-parent-strategy", REPOSITORY,
                 Path.of("workspaces"), Path.of("poms"), List.of("*"), UpdateLevel.MINOR, PipelineMode.NEW,
                 false, true, false, false, false, false, null, null, null, null, List.of(), List.of(),
-                UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT);
+                UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_PARENT);
 
         new ScaFixPipeline(store, (stage, state) -> PipelineStageResult.completed(), new FakeGit(), fixedClock())
                 .run(configured);
 
         PipelineConfiguration saved = store.configurations.get("ws-parent-strategy");
-        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT, saved.parentPropertyOverrideStrategy());
-        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT,
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT, saved.parentPropertyOverrideStrategy());
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT,
                 saved.toRequest("ws-parent-strategy", PipelineMode.CONTINUE).parentPropertyOverrideStrategy());
     }
 

@@ -243,7 +243,7 @@ class PlanningStrategyResolverTest {
         return new PlanningStrategyContext(repository, List.of(app, group, deepest), row.declarationOwnership(),
                 row.propertyOwnership(), row.sourceProject(), row.propertyProject(), row.matchingParent(),
                 row.deepestCommonParent(), row.externalMatch(), row.conflict(), "0.9",
-                ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT, null);
+                ParentPropertyOverrideStrategy.DEEPEST_PARENT, null);
     }
 
     private PlanningCandidate candidate(String code, VersionSource.SourceSection section, PlanningProject sourceProject) {

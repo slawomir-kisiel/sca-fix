@@ -26,16 +26,10 @@
     "warnings": [],
     "errors": [],
     "details": {
+      "changeKey": "scafixfixture.a1:app:1.0.0|DIRECT_DEPENDENCY|scafixfixture.a1:library",
+      "scafixTmp": { "matches": ".*\\.scafix-tmp$" },
       "operation": "REMOVE",
-      "affectedLibraries": "scafixfixture.a1:library:1.0.0",
-      "sourceSection": "DEPENDENCIES",
-      "sourceCoordinates": "scafixfixture.a1:app",
-      "sourcePomPath": "pom.xml",
-      "versionExpression": "1.0.0",
-      "affectedCves": "CVE-2026-1001",
-      "occurrencePaths": "scafixfixture.a1:app:1.0.0/0",
-      "sourceOwnership": "ANALYZED_PROJECT",
-      "propertyOwnership": "UNKNOWN",
+      "affectedLibraries": "scafixfixture.a1:library:1.1.0",
       "targetElements": "/project/dependencies/dependency/version"
     },
     "errorMessage": null

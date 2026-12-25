@@ -26,18 +26,13 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "TRANSITIVE",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1001",
-      "occurrencePaths" : "scafixfixture.app:app:1.0.0/0.0",
-      "sourceOwnership" : "TRANSITIVE",
-      "propertyOwnership" : "UNKNOWN",
-      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.vulnerable.vulnerable-library",
-      "propertyName" : "cve-override.scafixfixture.vulnerable.vulnerable-library"
+      "changeKey" : "scafixfixture.app:app:1.0.0|CVE_OVERRIDE|scafixfixture.vulnerable:vulnerable-library",
+      "scafixTmp" : { "matches" : ".*pom\\.xml\\.scafix-tmp" },
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

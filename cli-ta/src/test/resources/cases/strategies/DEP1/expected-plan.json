@@ -26,21 +26,14 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCIES",
-      "sourceCoordinates" : "scafixfixture.local:app",
-      "sourcePomPath" : "app/pom.xml",
+      "changeKey" : "scafixfixture.local:app:1.0.0|PROPERTY|library.version",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "propertyName" : "library.version",
-      "versionExpression" : "${library.version}",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1001",
-      "occurrencePaths" : "scafixfixture.local:app:1.0.0/0",
-      "sourceOwnership" : "ANALYZED_PROJECT",
-      "propertyOwnership" : "ANALYZED_PROJECT",
       "targetElements" : "/project/properties/library.version"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

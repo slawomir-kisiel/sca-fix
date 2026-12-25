@@ -21,25 +21,18 @@
       "source" : "CANONICAL_REPORT",
       "occurrencePathId" : "scafixfixture.external:app:1.0.0/0"
     },
-    "pomSha256" : "7eecf6763f01b7156685d69c6ccc86e653d946fe39bc919ebd69f995c2e30e51",
+    "pomSha256" : "4ec0d3bd31dee82013bc9f947983aa0811af3649970cf5b9ee759d3b02c06166",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:parent-mgt6",
-      "versionExpression" : "1.2.0",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1001",
-      "occurrencePaths" : "scafixfixture.external:app:1.0.0/0",
-      "sourceOwnership" : "EXTERNAL_PARENT",
-      "propertyOwnership" : "UNKNOWN",
-      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.vulnerable.vulnerable-library",
-      "propertyName" : "cve-override.scafixfixture.vulnerable.vulnerable-library"
+      "changeKey" : "scafixfixture.external:app:1.0.0|CVE_OVERRIDE|scafixfixture.vulnerable:vulnerable-library",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

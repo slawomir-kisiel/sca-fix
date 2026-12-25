@@ -10,8 +10,8 @@
       "pomPath" : "pom.xml"
     },
     "artifact" : {
-      "groupId" : "org.springframework.boot",
-      "artifactId" : "spring-boot-starter-parent"
+      "groupId" : "org.springframework",
+      "artifactId" : "spring-core"
     },
     "currentVersion" : "3.3.5",
     "targetVersion" : "3.5.0",
@@ -21,28 +21,19 @@
       "source" : "CANONICAL_REPORT",
       "occurrencePathId" : "com.example:app:1.0.0/0"
     },
-    "pomSha256" : "de448195b48f463dd8df0df8bae0f9f42d878e47b42774930647e75c3a40f7ab",
+    "pomSha256" : "5771e7c0090318796435c9447f5df3d83e2705d50002f3ba248aaa1aad7a8ea2",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCIES",
-      "sourceCoordinates" : "org.springframework:spring-framework-bom",
-      "versionExpression" : "6.1.14",
-      "affectedLibraries" : "org.springframework:spring-core:6.1.14",
-      "affectedCves" : "CVE-2026-0001",
-      "occurrencePaths" : "com.example:app:1.0.0/0",
-      "sourceOwnership" : "FOREIGN_PROJECT",
-      "propertyOwnership" : "UNKNOWN",
-      "editCurrentExpression" : "3.3.5",
+      "editKind" : "PARENT",
+      "changeKey" : "com.example:app:1.0.0|UPGRADE_PARENT|PARENT|org.springframework.boot:spring-boot-starter-parent",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "targetElements" : "/project/parent/version"
     },
     "errorMessage" : null
   } ],
-  "warnings" : [ {
-    "reason" : "NO_VERSION_RECOMMENDATION",
-    "message" : "library=org.springframework:spring-core currentVersion=6.2.19 updateLevel=MINOR"
-  } ],
+  "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

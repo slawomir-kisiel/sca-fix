@@ -6,6 +6,6 @@
     "projects":  [
                      "*"
                  ],
-    "parentPropertyOverrideStrategy":  "DEEPEST_COMMON_PARENT",
+    "parentPropertyOverrideStrategy":  "DEEPEST_PARENT",
     "cveOverrideUpdateLevel":  "MINOR"
 }

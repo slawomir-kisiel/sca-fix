@@ -45,13 +45,16 @@ class UnselectedLocalParentPropertyTest {
         Instant now = Instant.parse("2026-01-01T00:00:00Z");
         PlanningProject child = new PlanningProject("module", childPom,
                 new EffectivePom(new EffectivePom.Metadata("child", now), "com.example", "module", "1.0",
+                        Map.of("jackson.version", new EffectivePom.Property("jackson.version", "2.20.1",
+                                new EffectivePom.VersionLocation("com.example:parent:1.0", 7))),
                         new EffectivePom.Dependency("com.example", "parent", "1.0", null, null, null, null),
                         List.of(new EffectivePom.Dependency("com.fasterxml.jackson.core", "jackson-databind",
                                 "2.20.1", null, null, null,
                                 new EffectivePom.VersionLocation("com.example:parent:1.0", 9), "jackson.version")),
                         List.of(), List.of(
                                 new EffectivePom.PomSource("com.example", "module", "1.0", "module/pom.xml", "child", now, true),
-                                new EffectivePom.PomSource("com.example", "parent", "1.0", "pom.xml", "parent", now, true))), true);
+                                new EffectivePom.PomSource("com.example", "parent", "1.0", "pom.xml", "parent", now, true)),
+                        List.of()), true);
         VulnerableLibrary library = new VulnerableLibrary("com.fasterxml.jackson.core", "jackson-databind",
                 "2.20.1", List.of("CVE-2026-0001"), Severity.HIGH, null, List.of());
         VersionSource source = new VersionSourceResolver(new NioFileSystemAdapter())

@@ -18,6 +18,7 @@ import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.maven.EffectivePom;
 import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.port.FileSystemPort;
+import pl.sca.fix.core.maven.MavenProjectStateProvider;
 import pl.sca.fix.core.report.UpdateLevel;
 
 /** Builds an update-all plan from editable source-POM declarations. */
@@ -25,7 +26,20 @@ public final class UpdateAllPlanner {
     private static final Logger LOG = LoggerFactory.getLogger(UpdateAllPlanner.class);
 
     private final PomSourceModelReader source;
-    public UpdateAllPlanner(FileSystemPort files) { source = new PomSourceModelReader(files, true); }
+    private final MavenProjectStateProvider projectStates;
+    public UpdateAllPlanner(FileSystemPort files) {
+        source = new PomSourceModelReader(files, true);
+        projectStates = null;
+    }
+
+    public UpdateAllPlanner(FileSystemPort files, MavenProjectStateProvider projectStates) {
+        source = null;
+        this.projectStates = Objects.requireNonNull(projectStates, "projectStates must not be null");
+    }
+
+    private PomSourceModelReader.Model sourceModel(Path pom) {
+        return projectStates == null ? source.read(pom) : projectStates.sourceModel(pom);
+    }
 
     public PlanDocument plan(List<PlanningProject> projects,
                              Map<String, List<VersionCacheDocument.VersionEntry>> versions,
@@ -77,7 +91,7 @@ public final class UpdateAllPlanner {
         for (PlanningProject project : projects) {
             Path pom = project.pomPath().toAbsolutePath().normalize();
             if (!pom.startsWith(root)) continue;
-            models.put(pom, source.read(pom));
+            models.put(pom, sourceModel(pom));
             localProjectKeys.add(project.effectivePom().groupId() + ":" + project.effectivePom().artifactId());
         }
 
@@ -295,9 +309,9 @@ public final class UpdateAllPlanner {
     }
 
     private static boolean matchesSkip(List<PlanSkipRule> rules, String key, String version) {
-        String[] coordinate = key.split(":", 2);
-        return coordinate.length == 2 && rules.stream().anyMatch(rule ->
-                rule.matches(coordinate[0], coordinate[1], version));
+        Coordinate coordinate = Coordinate.parse(key);
+        return !coordinate.isBlank() && rules.stream().anyMatch(rule ->
+                rule.matches(coordinate.groupId(), coordinate.artifactId(), version));
     }
 
     private static boolean isImportedBom(PomSourceModelReader.DependencyDefinition dependency) {

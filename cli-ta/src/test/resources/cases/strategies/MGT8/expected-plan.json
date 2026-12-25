@@ -26,20 +26,14 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:parent-mgt8",
       "propertyName" : "library.version",
-      "versionExpression" : "${library.version}",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1001",
-      "occurrencePaths" : "scafixfixture.external:app:1.0.0/0",
-      "sourceOwnership" : "EXTERNAL_PARENT",
-      "propertyOwnership" : "EXTERNAL_PARENT",
+      "changeKey" : "scafixfixture.external:app:1.0.0|PARENT_PROPERTY_OVERRIDE|library.version",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "targetElements" : "/project/properties/library.version"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

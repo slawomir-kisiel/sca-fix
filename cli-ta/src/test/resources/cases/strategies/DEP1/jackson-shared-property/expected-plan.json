@@ -14,21 +14,14 @@
     "warnings":[],
     "errors":[],
     "details":{
-      "sourceSection":"DEPENDENCIES",
-      "sourceCoordinates":"com.example.fixture:jackson-app",
-      "sourcePomPath":"pom.xml",
+      "changeKey":"com.example.fixture:jackson-app:1.0.0|PROPERTY|jackson.version",
+      "scafixTmp":{"matches":".*\\.scafix-tmp$"},
       "propertyName":"jackson.version",
-      "versionExpression":"${jackson.version}",
-      "affectedLibraries":"com.fasterxml.jackson.core:jackson-databind:2.20.1,com.fasterxml.jackson.dataformat:jackson-dataformat-yaml:2.20.1,com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.20.1,com.fasterxml.jackson.jr:jackson-jr-objects:2.20.1",
-      "affectedCves":"CVE-2026-9001",
-      "occurrencePaths":"com.example.fixture:jackson-app:1.0.0/0",
-      "sourceOwnership":"ANALYZED_PROJECT",
-      "propertyOwnership":"ANALYZED_PROJECT",
       "targetElements":"/project/properties/jackson.version"
     },
     "errorMessage":null
   }],
   "warnings":[],
   "errors":[],
-  "status":null
+  "status":"PLANNED"
 }

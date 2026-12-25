@@ -47,6 +47,14 @@ public final class UpdateLevelPatternRules {
         return rules.stream().map(Rule::descriptor).toList();
     }
 
+    /** Returns rules from this set followed by rules from the supplied set. */
+    public UpdateLevelPatternRules plus(UpdateLevelPatternRules other) {
+        if (other == null || other.rules.isEmpty()) return this;
+        List<String> descriptors = new ArrayList<>(descriptors());
+        descriptors.addAll(other.descriptors());
+        return parse(descriptors);
+    }
+
     public record Match(String descriptor, Pattern pattern) {
         public boolean matchesVersions(String currentVersion, String candidateVersion) {
             Matcher current = pattern.matcher(Objects.toString(currentVersion, ""));

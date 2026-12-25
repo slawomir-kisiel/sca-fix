@@ -112,7 +112,7 @@ public final class PlanningStrategyContextFactory {
                     || externalParentDefinesPropertyForLibrary(analyzed, source.propertyName(),
                             candidate.library().groupId() + ":" + candidate.library().artifactId()));
         boolean conflict = externalPropertyMatch && propertyUsedForAnotherId(candidate, planningCandidates);
-        PlanningProject deepestCommon = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT
+        PlanningProject deepestCommon = overrideStrategy == ParentPropertyOverrideStrategy.DEEPEST_PARENT
                 ? deepestCommonParent : null;
         VersionUpdatePolicy updatePolicy = new DefaultVersionUpdatePolicy(updateLevel, customRules, patternRules);
         PlanningStrategyContext.ParentUpgrade parentUpgrade = allowParentUpgrade
@@ -221,9 +221,8 @@ public final class PlanningStrategyContextFactory {
     }
 
     private static String coordinateId(String coordinates) {
-        if (coordinates == null || coordinates.isBlank()) return null;
-        String[] parts = coordinates.split(":");
-        return parts.length < 2 ? null : parts[0] + ":" + parts[1];
+        Coordinate coordinate = Coordinate.parse(coordinates);
+        return coordinate.isBlank() ? null : coordinate.key();
     }
 
     private static boolean isWithinRepository(PlanningProject project, Path repository) {
@@ -232,12 +231,12 @@ public final class PlanningStrategyContextFactory {
     }
 
     private PlanningProject importOwner(List<PlanningProject> chain, String sourceCoordinates) {
-        if (sourceCoordinates == null || !sourceCoordinates.contains(":")) return null;
-        String[] coordinates = sourceCoordinates.split(":", 2);
+        Coordinate coordinates = Coordinate.parse(sourceCoordinates);
+        if (coordinates.isBlank()) return null;
         for (PlanningProject project : chain) {
             boolean imports = sourceReader.read(project.pomPath()).dependencies().stream()
                     .anyMatch(item -> item.section() == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
-                            && matches(item.groupId(), item.artifactId(), coordinates[0], coordinates[1])
+                            && matches(item.groupId(), item.artifactId(), coordinates.groupId(), coordinates.artifactId())
                             && "pom".equalsIgnoreCase(item.type()) && "import".equalsIgnoreCase(item.scope()));
             if (imports) return project;
         }
@@ -249,16 +248,15 @@ public final class PlanningStrategyContextFactory {
             Map<String, List<VersionCacheDocument.VersionEntry>> versions, VersionUpdatePolicy updatePolicy,
             ManagedExternalProjectRules managedExternalProjects) {
         String sourceCoordinates = candidate.source().sourceCoordinates();
-        if (sourceCoordinates == null || !sourceCoordinates.contains(":")) return null;
-        String[] source = sourceCoordinates.split(":");
-        if (source.length < 2) return null;
+        Coordinate source = Coordinate.parse(sourceCoordinates);
+        if (source.isBlank()) return null;
 
         // The effective POM may point at a dependency-management entry several
         // parent/BOM levels above the analysed project. Resolve that provenance
         // through the shared repository graph first. This makes the editable
         // project the last local node before the first external boundary.
         PlanningStrategyContext.ParentUpgrade graphUpgrade = sharedBoundaryUpgrade(
-                candidate, source[0], source[1], projects, repository, versions, updatePolicy,
+                candidate, source.groupId(), source.artifactId(), projects, repository, versions, updatePolicy,
                 managedExternalProjects);
         if (graphUpgrade != null) return graphUpgrade;
 
@@ -269,7 +267,7 @@ public final class PlanningStrategyContextFactory {
         // the analyzed project. In that case the editable change point is the
         // analyzed project's direct parent, not the deepest ancestor containing the
         // dependencyManagement entry.
-        if (containsAncestor(candidate.project().effectivePom(), source[0], source[1])) {
+        if (containsAncestor(candidate.project().effectivePom(), source.groupId(), source.artifactId())) {
             EffectivePom.Dependency parent = candidate.project().effectivePom().parent();
             if (parent != null) {
                 String target = recommendation(parent.groupId(), parent.artifactId(), parent.version(),
@@ -286,20 +284,20 @@ public final class PlanningStrategyContextFactory {
 
         for (PlanningProject owner : chain) {
             EffectivePom.Dependency parent = owner.effectivePom().parent();
-            if (parent != null && matches(parent.groupId(), parent.artifactId(), source[0], source[1])
+            if (parent != null && matches(parent.groupId(), parent.artifactId(), source.groupId(), source.artifactId())
                     && hasExternalSource(candidate.project().effectivePom(), sourceCoordinates)) {
-                String target = recommendation(source[0], source[1], parent.version(), versions, updatePolicy);
+                String target = recommendation(source.groupId(), source.artifactId(), parent.version(), versions, updatePolicy);
                 if (target != null) {
                     String editExpression = sourceReader.read(owner.pomPath()).parentVersion();
-                    return new PlanningStrategyContext.ParentUpgrade(owner, source[0], source[1],
+                    return new PlanningStrategyContext.ParentUpgrade(owner, source.groupId(), source.artifactId(),
                             parent.version(), target, sourceCoordinates, "/project/parent/version",
                             editExpression == null ? parent.version() : editExpression);
                 }
             }
             ParentUpdateMarker bom = matchingImport(owner, candidate.library().groupId() + ":"
-                    + candidate.library().artifactId(), source[0], source[1], versions, updatePolicy,
+                    + candidate.library().artifactId(), source.groupId(), source.artifactId(), versions, updatePolicy,
                     projects, repository);
-            if (bom != null) return new PlanningStrategyContext.ParentUpgrade(owner, source[0], source[1],
+            if (bom != null) return new PlanningStrategyContext.ParentUpgrade(owner, source.groupId(), source.artifactId(),
                     bom.currentVersion(), bom.targetVersion(), sourceCoordinates,
                     bom.targetElement(), bom.editExpression(), "BOM", bom.propertyName());
         }
@@ -393,9 +391,11 @@ public final class PlanningStrategyContextFactory {
         EffectivePom.Dependency managed = java.util.stream.Stream.concat(
                         project.effectivePom().dependencies().stream(), project.effectivePom().dependencyManagement().stream())
                 .filter(item -> item.key().equals(libraryKey))
-                .filter(item -> originCoordinates(item.versionLocation()) != null
-                        && matches(groupId, artifactId, originCoordinates(item.versionLocation())[0],
-                                originCoordinates(item.versionLocation())[1]))
+                .filter(item -> {
+                    Coordinate origin = originCoordinates(item.versionLocation());
+                    return !origin.isBlank() && matches(groupId, artifactId,
+                            origin.groupId(), origin.artifactId());
+                })
                 .findFirst().orElse(null);
         if (managed == null) return null;
         PomSourceModelReader.DependencyDefinition source = sourceReader.read(project.pomPath()).dependencies().stream()
@@ -429,10 +429,10 @@ public final class PlanningStrategyContextFactory {
         return null;
     }
 
-    private static String[] originCoordinates(EffectivePom.VersionLocation location) {
-        if (location == null || location.artifact() == null) return null;
-        String[] parts = location.artifact().split(":");
-        return parts.length >= 2 ? new String[]{parts[0], parts[1]} : null;
+    private static Coordinate originCoordinates(EffectivePom.VersionLocation location) {
+        if (location == null || location.artifact() == null) return new Coordinate("", "");
+        Coordinate coordinate = Coordinate.parse(location.artifact());
+        return coordinate;
     }
 
     private static String originVersion(EffectivePom.VersionLocation location) {
@@ -534,10 +534,10 @@ public final class PlanningStrategyContextFactory {
     }
 
     private static boolean hasExternalSource(EffectivePom pom, String coordinates) {
-        if (coordinates == null) return false;
+        Coordinate coordinate = Coordinate.parse(coordinates);
+        if (coordinate.isBlank()) return false;
         return pom.pomChain().stream().anyMatch(item -> !item.local()
-                && matches(item.groupId(), item.artifactId(), coordinates.split(":", 2)[0],
-                        coordinates.split(":", 2)[1]));
+                && matches(item.groupId(), item.artifactId(), coordinate.groupId(), coordinate.artifactId()));
     }
 
     private List<PlanningProject> localChain(PlanningProject analyzed, List<PlanningProject> projects,
@@ -592,10 +592,11 @@ public final class PlanningStrategyContextFactory {
     }
 
     private boolean importsBom(PlanningProject analyzed, String coordinates, List<PlanningProject> projects, Path root) {
-        String[] parts = coordinates.split(":", 2);
+        Coordinate coordinate = Coordinate.parse(coordinates);
+        if (coordinate.isBlank()) return false;
         return localChain(analyzed, projects, root).stream().anyMatch(project -> sourceReader.read(project.pomPath())
                 .dependencies().stream().anyMatch(item -> item.section() == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
-                        && matches(item.groupId(), item.artifactId(), parts[0], parts[1])
+                        && matches(item.groupId(), item.artifactId(), coordinate.groupId(), coordinate.artifactId())
                         && "pom".equalsIgnoreCase(item.type()) && "import".equalsIgnoreCase(item.scope())));
     }
 

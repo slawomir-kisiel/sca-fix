@@ -10,8 +10,8 @@
       "pomPath" : "pom.xml"
     },
     "artifact" : {
-      "groupId" : "scafixfixture.external",
-      "artifactId" : "parent-parent-upgrade-fallback"
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
     },
     "currentVersion" : "1.0.0",
     "targetVersion" : "1.1.0",
@@ -26,15 +26,9 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:parent-parent-upgrade-fallback",
-      "versionExpression" : "1.2.0",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1101",
-      "occurrencePaths" : "scafixfixture.app:app:1.0.0/0",
-      "sourceOwnership" : "EXTERNAL_PARENT",
-      "propertyOwnership" : "UNKNOWN",
-      "editCurrentExpression" : "1.0.0",
+      "editKind" : "PARENT",
+      "changeKey" : "scafixfixture.app:app:1.0.0|UPGRADE_PARENT|PARENT|scafixfixture.external:parent-parent-upgrade-fallback",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "targetElements" : "/project/parent/version"
     },
     "errorMessage" : null
@@ -62,20 +56,13 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:parent-parent-upgrade-fallback",
-      "versionExpression" : "1.2.0",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1101",
-      "occurrencePaths" : "scafixfixture.app:app:1.0.0/0",
-      "sourceOwnership" : "EXTERNAL_PARENT",
-      "propertyOwnership" : "UNKNOWN",
-      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.vulnerable.vulnerable-library",
-      "propertyName" : "cve-override.scafixfixture.vulnerable.vulnerable-library"
+      "changeKey" : "scafixfixture.app:app:1.0.0|CVE_OVERRIDE|scafixfixture.vulnerable:vulnerable-library",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

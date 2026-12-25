@@ -1,5 +1,48 @@
 # Informacje o wydaniach
 
+## 0.8.0 — 2026-12-25
+
+### Nowy mechanizm planowania Maven
+
+- Zastąpiono dotychczasowy planner transakcyjnym `TransactionalPlanningService`.
+  Każda zaakceptowana zmiana pozostaje widoczna dla kolejnych decyzji, a nieudana
+  próba jest wycofywana bez utraty wcześniejszych zmian.
+- Dodano walidację każdej próby w Maven oraz rollback tylko nieudanej próby.
+  Stan początkowy jest chroniony przez `.scafix-backup`, a kopie prób przez
+  `.scafix-tmp`.
+- Dodano fallback dla zależności odziedziczonych z parenta spoza repo: po
+  wyczerpaniu dostępnych strategii możliwe jest utworzenie lokalnego
+  `CVE_OVERRIDE` w dependency management.
+- Uporządkowano obsługę zależności bezpośrednich, property, dependency management,
+  parentów i importowanych BOM-ów. `PARENT_PROPERTY_OVERRIDE` domyślnie używa
+  `DEEPEST_PARENT`; dostępna pozostaje także strategia `PROJECT`.
+- Usunięto `DEEPEST_COMMON_PARENT` z publicznego wyboru strategii.
+
+### Wspólny stan Maven i pipeline
+
+- Dodano centralny `MavenProjectStateProvider` oraz cache effective POM-ów,
+  modeli źródłowych i drzew zależności z selektywnym unieważnianiem.
+- Zmiany parenta, BOM-u, property lub zwykłej zależności unieważniają zależne
+  projekty tylko wtedy, gdy mogą na nie wpływać.
+- Ujednolicono politykę wersji dla etapów pipeline’u przez
+  `PipelineVersionPolicy`.
+- Ustalono kolejność: planowanie raportowe, `UPDATE_ALL`, a następnie kolejne
+  etapy pipeline’u. `UPDATE_ALL` działa na stanie przygotowanym przez planowanie
+  podatności.
+- Dodano logi postępu generowania effective POM-ów, drzew zależności i planowania
+  wersji.
+
+### CLI, Maven Plugin i niezawodność
+
+- Dodano `scan --repair`, które przywraca POM-y z pozostawionych kopii
+  `.scafix-backup` i kontynuuje skan. Bez `--repair` wykrycie takich kopii
+  zatrzymuje pipeline z komunikatem naprawczym.
+- Ujednolicono parametry wersji, filtrów, odrzuceń i strategii między CLI,
+  Maven Pluginem oraz kolejnymi etapami pipeline’u.
+- Rozszerzono testy jednostkowe i akceptacyjne o przypadki parentów, BOM-ów,
+  współdzielonych property, zależności tranzytywnych oraz fallbacku
+  `CVE_OVERRIDE`.
+
 ## 0.7.0 — 2026-12-15
 
 ### Refaktoryzacja OverrideReview

@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <parent><groupId>scafixfixture.b71</groupId><artifactId>grandparent</artifactId><version>1.0.0</version><relativePath>../pom.xml</relativePath></parent>
+  <parent>
+    <groupId>scafixfixture.b71</groupId>
+    <artifactId>grandparent</artifactId>
+    <version>1.0.0</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
   <artifactId>parent-a</artifactId>
   <packaging>pom</packaging>
-  <properties><a.version>1.0.0</a.version></properties>
-  <modules><module>child-b</module><module>child-c</module></modules>
+  <properties>
+    <a.version>1.0.0</a.version>
+  </properties>
+  <modules>
+    <module>child-b</module>
+    <module>child-c</module>
+  </modules>
 </project>

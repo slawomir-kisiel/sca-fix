@@ -25,6 +25,7 @@ import pl.sca.fix.core.maven.VersionCacheDocument;
 import pl.sca.fix.core.port.FileSystemPort;
 import pl.sca.fix.core.port.MavenEffectivePomRequest;
 import pl.sca.fix.core.port.MavenPort;
+import pl.sca.fix.core.maven.MavenProjectStateProvider;
 import pl.sca.fix.core.report.ProjectTree;
 import pl.sca.fix.core.report.UpdateLevel;
 
@@ -42,18 +43,29 @@ public final class PlanningOverrideReviewer {
     private final MavenPort maven;
     private final EffectivePomParser parser;
     private final PomSourceModelReader reader;
+    private final MavenProjectStateProvider projectStates;
     private final PomEditor editor;
     private final Path probe;
     private PlanningSourceTransaction activeTransaction;
 
     /** Creates a reviewer using the filesystem, Maven adapter and sandbox directory. */
     public PlanningOverrideReviewer(FileSystemPort files, MavenPort maven, Path probe) {
+        this(files, maven, probe, null);
+    }
+
+    public PlanningOverrideReviewer(FileSystemPort files, MavenPort maven, Path probe,
+            MavenProjectStateProvider projectStates) {
         this.files = Objects.requireNonNull(files);
         this.maven = Objects.requireNonNull(maven);
         this.probe = Objects.requireNonNull(probe);
         this.parser = new EffectivePomParser(files);
         this.reader = new PomSourceModelReader(files, true);
+        this.projectStates = projectStates;
         this.editor = new PomEditor(files);
+    }
+
+    private PomSourceModelReader.Model sourceModel(Path path) {
+        return projectStates == null ? reader.read(path) : projectStates.sourceModel(path);
     }
 
     /** Reviews overrides with default pattern and rejection rules. */
@@ -167,6 +179,16 @@ public final class PlanningOverrideReviewer {
                 List.copyOf(new LinkedHashSet<>(errors)));
     }
 
+    /** Reviews using the shared CVE policy assembled for the whole pipeline. */
+    public PlanningOverrideReviewResult review(List<PlanningProject> input, List<ProjectTree> trees,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versions, Path repository, String commit,
+            PipelineVersionPolicy policy, PlanningSourceTransaction transaction) {
+        Objects.requireNonNull(policy, "policy must not be null");
+        PipelineVersionPolicy.ReviewPolicy review = policy.cveReviewPolicy();
+        return review(input, trees, versions, repository, commit, review.updateLevel(),
+                review.patterns(), review.rejects(), review.customRules(), transaction);
+    }
+
     /** Returns dependency coordinates whose effective version comes from a property. */
     public Set<String> versionKeysForReview(List<PlanningProject> projects, List<ProjectTree> trees) {
         Set<String> keys = new LinkedHashSet<>();
@@ -216,7 +238,7 @@ public final class PlanningOverrideReviewer {
         for (PlanningProject project : projects) {
             EffectivePom model = models.get(norm(project.pomPath()));
             for (PomSourceModelReader.DependencyDefinition declaration
-                    : reader.read(project.pomPath()).dependencies()) {
+                    : sourceModel(project.pomPath()).dependencies()) {
                 if (declaration.section() != VersionSource.SourceSection.DEPENDENCIES
                         || blank(declaration.version())) {
                     continue;
@@ -265,9 +287,34 @@ public final class PlanningOverrideReviewer {
             List<StrategyDecision> decisions, List<OverrideReviewEntry> entries,
             List<PlanIssue> warnings) {
         Map<String, List<Usage>> usages = new LinkedHashMap<>();
-        for (PlanningProject project : projects) {
-            EffectivePom model = models.get(norm(project.pomPath()));
-            collectUsages(project, reader.read(project.pomPath()).dependencies(), model, usages);
+        if (projectStates != null) {
+            Map<Path, PlanningProject> byPath = projects.stream()
+                    .collect(java.util.stream.Collectors.toMap(project -> norm(project.pomPath()),
+                            project -> project, (left, right) -> left, LinkedHashMap::new));
+            for (PlanningProject owner : projects) {
+                PomSourceModelReader.Model source = sourceModel(owner.pomPath());
+                if (source == null) continue;
+                for (String property : source.properties().keySet()) {
+                    for (MavenProjectStateProvider.PropertyUsage usage
+                            : projectStates.findPropertyUsagesInProjectSubtree(owner.pomPath(), property)) {
+                        PlanningProject usageProject = byPath.get(norm(usage.pomFile()));
+                        if (usageProject == null) continue;
+                        EffectivePom usageModel = models.get(norm(usage.pomFile()));
+                        String current = usageModel == null ? null
+                                : effectiveVersion(usageModel, usage.key());
+                        if (current == null) continue;
+                        usages.computeIfAbsent(norm(owner.pomPath()) + "|" + property,
+                                ignored -> new ArrayList<>())
+                                .add(new Usage(norm(owner.pomPath()), property, usage.key(),
+                                        current, usageProject));
+                    }
+                }
+            }
+        } else {
+            for (PlanningProject project : projects) {
+                EffectivePom model = models.get(norm(project.pomPath()));
+                collectUsages(project, sourceModel(project.pomPath()).dependencies(), model, usages);
+            }
         }
         for (List<Usage> propertyUsages : usages.values()) {
             reviewProperty(propertyUsages, byId, repository, commit, models, versions, level,
@@ -290,7 +337,7 @@ public final class PlanningOverrideReviewer {
             return;
         }
 
-        PomSourceModelReader.Model source = reader.read(first.owner());
+        PomSourceModelReader.Model source = sourceModel(first.owner());
         PomSourceModelReader.PropertyDefinition property = source.properties().get(first.property());
         if (property == null) {
             return;
@@ -315,15 +362,19 @@ public final class PlanningOverrideReviewer {
         Map<String, String> inheritedVersions = new LinkedHashMap<>();
         List<UsageFailure> failures = new ArrayList<>();
         for (Usage usage : usages) {
-            String inherited = effectiveVersion(models.get(norm(first.owner())), usage.artifact());
+            String inherited = inheritedPropertyValue(first.owner(), first.property(), models,
+                    repository);
+            if (inherited == null) {
+                inherited = effectiveVersion(models.get(norm(usage.project().pomPath())), usage.artifact());
+            }
             if (inherited != null) {
                 inheritedVersions.put(usage.artifact(), inherited);
             }
-            String[] coordinates = usage.artifact().split(":", 2);
+            Coordinate coordinates = Coordinate.parse(usage.artifact());
             VersionPolicyValidation validation = inherited == null
                     ? VersionPolicyValidation.rejected("INHERITED_VERSION_NOT_FOUND", null,
-                            customRules.resolve(coordinates[0], coordinates[1], level))
-                    : validate(coordinates[0], coordinates[1], usage.current(), inherited,
+                            customRules.resolve(coordinates.groupId(), coordinates.artifactId(), level))
+                    : validate(coordinates.groupId(), coordinates.artifactId(), usage.current(), inherited,
                             versions, level, patterns, rejects, customRules);
             if (!validation.allowed()) {
                 failures.add(new UsageFailure(usage, inherited, validation));
@@ -335,10 +386,10 @@ public final class PlanningOverrideReviewer {
             return;
         }
 
-        String[] coordinates = first.artifact().split(":", 2);
+        Coordinate coordinates = Coordinate.parse(first.artifact());
         String inherited = inheritedVersions.get(first.artifact());
-        StrategyDecision propertyDecision = decision(PlanningStrategy.REMOVE_PROPERTY, owner, coordinates[0],
-                coordinates[1], property.value(), inherited, first.property(),
+        StrategyDecision propertyDecision = decision(PlanningStrategy.REMOVE_PROPERTY, owner,
+                coordinates.groupId(), coordinates.artifactId(), property.value(), inherited, first.property(),
                 null, rel(repository, first.owner()), commit);
         List<String> affectedLibraries = usages.stream()
                 .map(usage -> usage.artifact() + ":" + usage.current())
@@ -360,7 +411,7 @@ public final class PlanningOverrideReviewer {
                         + " versionAfter=" + inherited
                         + " strategy=REMOVE_PROPERTY"));
         entries.add(new OverrideReviewEntry(owner.projectId(), first.owner().toString(),
-                coordinates[0], coordinates[1], first.property(), property.value(), property.value(),
+                coordinates.groupId(), coordinates.artifactId(), first.property(), property.value(), property.value(),
                 inherited, OverrideReviewStatus.REDUNDANT,
                 new PlanIssue("PROPERTY_REDUNDANT", "property=" + first.property()),
                 usages.stream().map(Usage::artifact).toList()));
@@ -378,6 +429,24 @@ public final class PlanningOverrideReviewer {
     private boolean hasMatchingInheritedPropertySource(
             Usage first, List<Usage> usages, Map<String, PlanningProject> byId,
             Map<Path, EffectivePom> models, Path repository) {
+        if (projectStates != null) {
+            List<MavenProjectStateProvider.PropertyUsage> parentUsages =
+                    projectStates.findPropertyUsagesInParentChain(first.owner(), first.property());
+            if (parentUsages.isEmpty()) return false;
+            String inherited = inheritedPropertyValue(first.owner(), first.property(), models, repository);
+            PomSourceModelReader.Model source = sourceModel(first.owner());
+            PomSourceModelReader.PropertyDefinition local = source == null
+                    ? null : source.properties().get(first.property());
+            if (local == null || inherited == null
+                    || MavenVersionComparator.compareVersions(local.value(), inherited) > 0) {
+                return false;
+            }
+            Set<String> localGroups = usages.stream()
+                    .map(Usage::artifact)
+                    .map(key -> key.split(":", 2)[0])
+                    .collect(java.util.stream.Collectors.toSet());
+            return parentUsages.stream().anyMatch(usage -> localGroups.contains(usage.groupId()));
+        }
         EffectivePom ownerModel = models.get(norm(first.owner()));
         if (ownerModel == null || ownerModel.pomChain().isEmpty()) {
             return false;
@@ -424,6 +493,28 @@ public final class PlanningOverrideReviewer {
             }
         }
         return false;
+    }
+
+    /** Returns the inherited value of a property from the owner's parent chain. */
+    private String inheritedPropertyValue(Path owner, String property,
+            Map<Path, EffectivePom> models, Path repository) {
+        EffectivePom ownerModel = models.get(norm(owner));
+        if (ownerModel == null || ownerModel.parent() == null) return null;
+        for (EffectivePom.PomSource source : ownerModel.pomChain()) {
+            if (!ownerModel.parent().key().equals(source.groupId() + ":" + source.artifactId())) continue;
+            Path path = sourcePath(repository, source);
+            if (path == null) return null;
+            EffectivePom parentModel = models.get(norm(path));
+            if (parentModel != null) {
+                EffectivePom.Property value = parentModel.properties().get(property);
+                if (value != null) return value.value();
+            }
+            PomSourceModelReader.Model sourceModel = readSourceModel(path);
+            PomSourceModelReader.PropertyDefinition value = sourceModel == null
+                    ? null : sourceModel.properties().get(property);
+            return value == null ? null : value.value();
+        }
+        return null;
     }
 
     /** Compares a serialized chain source with the effective-POM owner. */
@@ -475,7 +566,7 @@ public final class PlanningOverrideReviewer {
 
     /** Reads a source POM if it is available in the local checkout/cache. */
     private PomSourceModelReader.Model readSourceModel(Path path) {
-        return exists(path) ? reader.read(path) : null;
+                return exists(path) ? sourceModel(path) : null;
     }
 
     /** Finds redundant source dependency-management declarations and probes their removal. */
@@ -491,7 +582,7 @@ public final class PlanningOverrideReviewer {
             Path pom = norm(project.pomPath());
             EffectivePom model = models.get(pom);
             for (PomSourceModelReader.DependencyDefinition declaration
-                    : reader.read(pom).dependencies()) {
+                    : sourceModel(pom).dependencies()) {
                 if (declaration.section() != VersionSource.SourceSection.DEPENDENCY_MANAGEMENT) {
                     continue;
                 }
@@ -538,7 +629,7 @@ public final class PlanningOverrideReviewer {
     private void collectUsages(PlanningProject project,
             List<PomSourceModelReader.DependencyDefinition> declarations,
             EffectivePom model, Map<String, List<Usage>> result) {
-        PomSourceModelReader.Model source = reader.read(project.pomPath());
+        PomSourceModelReader.Model source = sourceModel(project.pomPath());
         for (PomSourceModelReader.DependencyDefinition declaration : declarations) {
             List<EffectivePom.Dependency> section = declaration.section()
                     == VersionSource.SourceSection.DEPENDENCIES
@@ -590,7 +681,7 @@ public final class PlanningOverrideReviewer {
             }
 
             if (exists(path)) {
-                PomSourceModelReader.Model external = reader.read(path);
+                PomSourceModelReader.Model external = sourceModel(path);
                 EffectivePom.Dependency externalDependency = external.dependencies().stream()
                         .filter(candidate -> candidate.section()
                                 == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT)
@@ -600,8 +691,8 @@ public final class PlanningOverrideReviewer {
                                 candidate.scope(), candidate.type(), candidate.classifier(), null,
                                 propertyName(candidate.version()), candidate.optional(),
                                 candidate.exclusions().stream().map(value -> {
-                                    String[] parts = value.split(":", 2);
-                                    return new EffectivePom.Exclusion(parts[0], parts[1]);
+                                    Coordinate coordinate = Coordinate.parse(value);
+                                    return new EffectivePom.Exclusion(coordinate.groupId(), coordinate.artifactId());
                                 }).toList()))
                         .map(dependency -> resolveExternalVersion(dependency, external))
                         .findFirst().orElse(null);
@@ -622,8 +713,8 @@ public final class PlanningOverrideReviewer {
                             candidate.scope(), candidate.type(), candidate.classifier(), null,
                             propertyName(candidate.version()), candidate.optional(),
                             candidate.exclusions().stream().map(value -> {
-                                String[] parts = value.split(":", 2);
-                                return new EffectivePom.Exclusion(parts[0], parts[1]);
+                                Coordinate coordinate = Coordinate.parse(value);
+                                return new EffectivePom.Exclusion(coordinate.groupId(), coordinate.artifactId());
                             }).toList()))
                     .map(dependency -> resolveExternalVersion(dependency, bom))
                     .findFirst().orElse(null);
@@ -636,7 +727,7 @@ public final class PlanningOverrideReviewer {
 
     /** Reads the directly imported BOM declared by the project, if available. */
     private PomSourceModelReader.Model importedBomModel(PlanningProject project, Path repository) {
-        PomSourceModelReader.Model source = reader.read(project.pomPath());
+        PomSourceModelReader.Model source = sourceModel(project.pomPath());
         for (PomSourceModelReader.DependencyDefinition dependency : source.dependencies()) {
             if (dependency.section() != VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
                     || !"pom".equalsIgnoreCase(dependency.type())
@@ -654,7 +745,7 @@ public final class PlanningOverrideReviewer {
             }
             Path path = mavenRepositoryPom(dependency.groupId(), dependency.artifactId(), version);
             if (path != null && exists(path)) {
-                return reader.read(path);
+                return sourceModel(path);
             }
         }
         return null;
@@ -907,7 +998,7 @@ public final class PlanningOverrideReviewer {
                 return coords(parent.effectivePom()) + ":" + parent.effectivePom().version();
             }
             if (exists(path)) {
-                PomSourceModelReader.Model external = reader.read(path);
+                PomSourceModelReader.Model external = sourceModel(path);
                 boolean found = external.dependencies().stream()
                         .anyMatch(candidate -> candidate.section()
                                 == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
@@ -917,7 +1008,7 @@ public final class PlanningOverrideReviewer {
                 }
             }
         }
-        PomSourceModelReader.Model source = reader.read(project.pomPath());
+        PomSourceModelReader.Model source = sourceModel(project.pomPath());
         for (PomSourceModelReader.DependencyDefinition dependency : source.dependencies()) {
             if (dependency.section() == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
                     && "pom".equalsIgnoreCase(dependency.type())
@@ -931,7 +1022,7 @@ public final class PlanningOverrideReviewer {
                 Path bom = version == null ? null
                         : mavenRepositoryPom(dependency.groupId(), dependency.artifactId(), version);
                 if (bom != null && exists(bom)) {
-                    boolean found = reader.read(bom).dependencies().stream()
+                    boolean found = sourceModel(bom).dependencies().stream()
                             .anyMatch(candidate -> candidate.section()
                                     == VersionSource.SourceSection.DEPENDENCY_MANAGEMENT
                                     && candidate.key().equals(declaration.key()));
@@ -1085,11 +1176,8 @@ public final class PlanningOverrideReviewer {
 
     /** Extracts groupId and artifactId from a Maven coordinate string. */
     private static String coords(String coordinates) {
-        if (coordinates == null) {
-            return null;
-        }
-        String[] parts = coordinates.split(":");
-        return parts.length > 1 ? parts[0] + ":" + parts[1] : null;
+        Coordinate coordinate = Coordinate.parse(coordinates);
+        return coordinate.isBlank() ? null : coordinate.key();
     }
 
     /** Resolves a chain path only when it remains inside the selected repository. */

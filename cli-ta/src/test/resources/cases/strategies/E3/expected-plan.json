@@ -3,21 +3,53 @@
   "repository" : { },
   "updateLevel" : "MINOR",
   "items" : [ {
-    "project" : { "groupId" : "scafixfixture.e3", "artifactId" : "parent-a", "version" : "1.0.0", "pomPath" : "parent-a/pom.xml" },
+    "project" : { "groupId" : "scafixfixture.e3", "artifactId" : "child-b", "version" : "1.0.0", "pomPath" : "parent-a/child-b/pom.xml" },
     "artifact" : { "groupId" : "scafixfixture.e3", "artifactId" : "library" },
     "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_PROPERTY", "finding" : null,
+    "pomSha256" : "ce8fa2160e8961ef64ab69f97cc7dcc47b4fd8359432ec189801c5efcbbd59cc",
     "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
     "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_PROPERTY", "affectedLibraries" : "scafixfixture.e3:library:1.0.0", "localPropertyValue" : "1.0.0", "affectedDependencies" : "scafixfixture.e3:library", "targetElements" : "/project/properties/shared.version" },
+    "errorMessage" : null
+  }, {
+    "project" : { "groupId" : "scafixfixture.e3", "artifactId" : "child-c", "version" : "1.0.0", "pomPath" : "parent-a/child-c/pom.xml" },
+    "artifact" : { "groupId" : "scafixfixture.e3", "artifactId" : "library" },
+    "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_PROPERTY", "finding" : null,
+    "pomSha256" : "73fc88cec2c1d530f2f5a54b49192c8989a5cbcbb088ada1c462b4f03785c581",
+    "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
+    "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_PROPERTY", "affectedLibraries" : "scafixfixture.e3:library:1.0.0", "localPropertyValue" : "1.0.0", "affectedDependencies" : "scafixfixture.e3:library", "targetElements" : "/project/properties/shared.version" },
+    "errorMessage" : null
+  }, {
+    "project" : { "groupId" : "scafixfixture.e3", "artifactId" : "child-b", "version" : "1.0.0", "pomPath" : "parent-a/child-b/pom.xml" },
+    "artifact" : { "groupId" : "scafixfixture.e3", "artifactId" : "library" },
+    "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT", "finding" : null,
+    "pomSha256" : "ce8fa2160e8961ef64ab69f97cc7dcc47b4fd8359432ec189801c5efcbbd59cc",
+    "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
+    "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_DEPENDENCY_MANAGEMENT", "affectedLibraries" : "scafixfixture.e3:library:1.0.0", "sourceCoordinates" : "scafixfixture.e3:parent-a:1.0.0", "targetElements" : "/project/dependencyManagement/dependencies/dependency" },
+    "errorMessage" : null
+  }, {
+    "project" : { "groupId" : "scafixfixture.e3", "artifactId" : "child-c", "version" : "1.0.0", "pomPath" : "parent-a/child-c/pom.xml" },
+    "artifact" : { "groupId" : "scafixfixture.e3", "artifactId" : "library" },
+    "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT", "finding" : null,
+    "pomSha256" : "73fc88cec2c1d530f2f5a54b49192c8989a5cbcbb088ada1c462b4f03785c581",
+    "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
+    "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_DEPENDENCY_MANAGEMENT", "affectedLibraries" : "scafixfixture.e3:library:1.0.0", "sourceCoordinates" : "scafixfixture.e3:parent-a:1.0.0", "targetElements" : "/project/dependencyManagement/dependencies/dependency" },
     "errorMessage" : null
   }, {
     "project" : { "groupId" : "scafixfixture.e3", "artifactId" : "parent-a", "version" : "1.0.0", "pomPath" : "parent-a/pom.xml" },
     "artifact" : { "groupId" : "scafixfixture.e3", "artifactId" : "library" },
     "currentVersion" : "1.0.0", "targetVersion" : "1.0.0", "strategy" : "REMOVE_DEPENDENCY_MANAGEMENT", "finding" : null,
+    "pomSha256" : "e3e10924da5fd99ab92a5e1c18aa6496b2fe02c816adf781710c8b3b3e23ecfa",
     "status" : "PLANNED", "warnings" : [ ], "errors" : [ ],
     "details" : { "propertyName" : "shared.version", "operation" : "REMOVE_DEPENDENCY_MANAGEMENT", "affectedLibraries" : "scafixfixture.e3:library:1.0.0", "sourceCoordinates" : "scafixfixture.e3:root:1.0.0", "targetElements" : "/project/dependencyManagement/dependencies/dependency" },
     "errorMessage" : null
   } ],
-  "warnings" : [ { "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT", "message" : "projectId=scafixfixture.e3:parent-a:1.0.0 property=shared.version versionBefore=1.0.0 versionAfter=1.0.0 strategy=REMOVE_PROPERTY" } ],
+  "warnings" : [ {
+    "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
+    "message" : "projectId=scafixfixture.e3:child-b:1.0.0 property=shared.version versionBefore=1.0.0 versionAfter=1.0.0 strategy=REMOVE_PROPERTY"
+  }, {
+    "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
+    "message" : "projectId=scafixfixture.e3:child-c:1.0.0 property=shared.version versionBefore=1.0.0 versionAfter=1.0.0 strategy=REMOVE_PROPERTY"
+  } ],
   "errors" : [ ],
   "status" : "PLANNED"
 }

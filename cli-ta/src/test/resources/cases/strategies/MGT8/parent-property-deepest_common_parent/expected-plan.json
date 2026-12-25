@@ -21,25 +21,19 @@
       "source" : "CANONICAL_REPORT",
       "occurrencePathId" : "scafixfixture.local:app-one:1.0.0/0"
     },
-    "pomSha256" : "80b1c9795a5c1cc2e2bf2a82b040b2f634774f3d977766fccf25645f027b370e",
+    "pomSha256" : "93db6982e0938510348fb4dc797bc11280471208b2382338e219ca59e595d173",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:external-managed-parent",
+      "changeKey" : "scafixfixture.local:common-parent:1.0.0|PARENT_PROPERTY_OVERRIDE|library.version",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "propertyName" : "library.version",
-      "versionExpression" : "${library.version}",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1104",
-      "occurrencePaths" : "scafixfixture.local:app-one:1.0.0/0",
-      "sourceOwnership" : "EXTERNAL_PARENT",
-      "propertyOwnership" : "EXTERNAL_PARENT",
       "targetElements" : "/project/properties/library.version"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

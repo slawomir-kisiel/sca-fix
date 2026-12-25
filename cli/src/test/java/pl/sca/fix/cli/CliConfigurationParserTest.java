@@ -341,10 +341,10 @@ class CliConfigurationParserTest {
         CliConfiguration defaults = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
                 "--report-input", "report.json");
         CliConfiguration configured = parser.parse("scan", "--repository", "checkout", "--report-source", "file",
-                "--report-input", "report.json", "--parent-property-override-strategy", "DEEPEST_COMMON_PARENT");
+                "--report-input", "report.json", "--parent-property-override-strategy", "DEEPEST_PARENT");
 
         assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT, defaults.parentPropertyOverrideStrategy());
-        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT,
+        assertEquals(ParentPropertyOverrideStrategy.DEEPEST_PARENT,
                 configured.parentPropertyOverrideStrategy());
         CliConfigException invalid = assertThrows(CliConfigException.class,
                 () -> parser.parse("scan", "--repository", "checkout", "--report-source", "file",

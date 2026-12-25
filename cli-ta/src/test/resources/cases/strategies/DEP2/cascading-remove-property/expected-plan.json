@@ -23,36 +23,9 @@
     "details" : {
       "propertyName" : "shared.version",
       "operation" : "REMOVE_PROPERTY",
+      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
       "localPropertyValue" : "1.2.0",
       "affectedDependencies" : "scafixfixture.vulnerable:vulnerable-library",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "targetElements" : "/project/properties/shared.version"
-    },
-    "errorMessage" : null
-  }, {
-    "project" : {
-      "groupId" : "scafixfixture.local",
-      "artifactId" : "cascade-parent",
-      "version" : "1.0.0",
-      "pomPath" : "pom.xml"
-    },
-    "artifact" : {
-      "groupId" : "scafixfixture.vulnerable",
-      "artifactId" : "vulnerable-library"
-    },
-    "currentVersion" : "1.2.0",
-    "targetVersion" : "1.2.0",
-    "strategy" : "REMOVE_PROPERTY",
-    "finding" : null,
-    "status" : "PLANNED",
-    "warnings" : [ ],
-    "errors" : [ ],
-    "details" : {
-      "propertyName" : "shared.version",
-      "operation" : "REMOVE_PROPERTY",
-      "localPropertyValue" : "1.2.0",
-      "affectedDependencies" : "scafixfixture.vulnerable:vulnerable-library",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
       "targetElements" : "/project/properties/shared.version"
     },
     "errorMessage" : null
@@ -75,10 +48,10 @@
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "operation" : "REMOVE_DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.local:cascade-parent:1.0.0",
       "propertyName" : "shared.version",
+      "operation" : "REMOVE_DEPENDENCY_MANAGEMENT",
       "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "sourceCoordinates" : "scafixfixture.local:cascade-parent:1.0.0",
       "targetElements" : "/project/dependencyManagement/dependencies/dependency"
     },
     "errorMessage" : null
@@ -103,8 +76,8 @@
     "details" : {
       "propertyName" : "shared.version",
       "operation" : "REMOVE_DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates" : "scafixfixture.external:external-cascade-parent:1.0.0",
       "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
+      "sourceCoordinates" : "scafixfixture.external:external-cascade-parent:1.0.0",
       "targetElements" : "/project/dependencyManagement/dependencies/dependency"
     },
     "errorMessage" : null
@@ -112,9 +85,6 @@
   "warnings" : [ {
     "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
     "message" : "projectId=scafixfixture.local:app:1.0.0 property=shared.version versionBefore=1.2.0 versionAfter=1.2.0 strategy=REMOVE_PROPERTY"
-  }, {
-    "reason" : "PARENT_PROPERTY_OVERRIDE_REDUNDANT",
-    "message" : "projectId=scafixfixture.local:cascade-parent:1.0.0 property=shared.version versionBefore=1.2.0 versionAfter=1.2.0 strategy=REMOVE_PROPERTY"
   } ],
   "errors" : [ ],
   "status" : "PLANNED"

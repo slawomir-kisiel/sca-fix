@@ -157,10 +157,11 @@ public final class PlanningCandidateBuilder {
                             + " library=" + findingKey + " reason=" + source.issue()));
                     continue;
                 }
+                PlanningProject sourceProject = sourceOwner(source, project, byId);
                 String current = source.effectiveVersion() == null || source.effectiveVersion().isBlank()
                         ? occurrence.resolvedVersion() : source.effectiveVersion();
                 String physical = physicalKey(source, project, findingKey);
-                String candidateKey = project.projectId() + "|" + findingKey + "|" + physical;
+                String candidateKey = sourceProject.projectId() + "|" + findingKey + "|" + physical;
                 sourceByCandidate.putIfAbsent(candidateKey, source);
                 occurrenceGroups.computeIfAbsent(candidateKey, ignored -> new ArrayList<>()).add(occurrence);
             }
@@ -169,9 +170,10 @@ public final class PlanningCandidateBuilder {
                 DependencyTreeOccurrence occurrence = occurrences.get(0);
                 PlanningProject project = byId.get(occurrence.projectId());
                 VersionSource source = sourceByCandidate.get(occurrenceGroup.getKey());
+                PlanningProject sourceProject = sourceOwner(source, project, byId);
                 String current = source.effectiveVersion() == null || source.effectiveVersion().isBlank()
                         ? occurrence.resolvedVersion() : source.effectiveVersion();
-                raw.add(new PlanningCandidate(library, project, source, occurrences, current, null, List.of()));
+                raw.add(new PlanningCandidate(library, sourceProject, source, occurrences, current, null, List.of()));
             }
         }
 
@@ -324,6 +326,24 @@ public final class PlanningCandidateBuilder {
                     .thenComparing(DependencyTreeOccurrence::pathId)).ifPresent(result::add);
         }
         return List.copyOf(result);
+    }
+
+    /**
+     * Returns the local project that owns the physical version declaration.
+     *
+     * <p>An effective dependency may be visible in several child projects, but
+     * an inherited declaration must produce one candidate at the source POM,
+     * not one candidate per consumer. If the source cannot be mapped to a
+     * selected local project, the analyzed project remains the safe fallback.</p>
+     */
+    private static PlanningProject sourceOwner(VersionSource source, PlanningProject analyzed,
+            Map<String, PlanningProject> projects) {
+        if (source == null || source.sourcePomPath() == null) return analyzed;
+        String sourcePath = source.sourcePomPath().toAbsolutePath().normalize().toString();
+        return projects.values().stream()
+                .filter(project -> project.pomPath().toAbsolutePath().normalize().toString().equals(sourcePath))
+                .findFirst()
+                .orElse(analyzed);
     }
 
     private static List<DependencyTreeOccurrence> select(CorrelationEntry entry, AmbiguousStrategy policy) {

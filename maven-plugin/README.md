@@ -21,7 +21,7 @@ Uruchom goal bezpośrednio przez pełne współrzędne pluginu albo po jego
 zainstalowaniu przez lokalny prefix:
 
 ```bash
-mvn pl.sca:sca-fix-maven-plugin:0.7.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
+mvn pl.sca:sca-fix-maven-plugin:0.8.0:scan -DscaFix.reportSource=file -DscaFix.reportInput=report.json
 mvn sca-fix:override-review
 mvn sca-fix:scan -DscaFix.updateAll=true -DscaFix.updateLevel=MINOR
 mvn sca-fix:help
@@ -96,7 +96,7 @@ pozostałe jawnie skonfigurowane selektory.
 | `--cve-override-custom-update-level` | `scaFix.cveOverrideCustomUpdateLevels` | Reguły poziomu używane wyłącznie dla `CVE_OVERRIDE`. |
 | `--version-pattern` | `scaFix.versionPatterns` | Dodatkowy filtr pełnej wersji stosowany po `update-level`; nie zastępuje poziomu ani reguł `custom-update-level`. |
 | `--cve-override-version-pattern` | `scaFix.cveOverrideVersionPatterns` | Dodatkowy filtr pełnej wersji dla `CVE_OVERRIDE`; kandydat CVE musi przejść także wspólny `--version-pattern`. |
-| `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `DEEPEST_PARENT`. Dostępne także `PROJECT` i `DEEPEST_COMMON_PARENT`. |
+| `--parent-property-override-strategy` | `scaFix.parentPropertyOverrideStrategy` | Domyślnie `DEEPEST_PARENT`. Dostępne także `PROJECT`. |
 | `--ambiguous-strategy` | `scaFix.ambiguousStrategy` | Wartości `ALL`, `SKIP`, `COMMON_SOURCE`; domyślnie `ALL`. |
 | `--version-info-ttl` | `scaFix.versionInfoTtl` | Domyślnie `R1d,S10m`. |
 | `--threads` | `scaFix.threads` | Dodatnia liczba wątków; domyślnie `1`. |
@@ -245,7 +245,7 @@ względu na poufność zalecana jest zmienna środowiskowa.
 <plugin>
   <groupId>pl.sca</groupId>
   <artifactId>sca-fix-maven-plugin</artifactId>
-  <version>0.7.0</version>
+  <version>0.8.0</version>
   <configuration>
     <mode>up-to-date</mode>
     <reportSource>file</reportSource>

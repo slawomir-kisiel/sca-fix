@@ -10,8 +10,8 @@
       "pomPath": "pom.xml"
     },
     "artifact": {
-      "groupId": "scafixfixture.external",
-      "artifactId": "platform-parent-par6"
+      "groupId": "scafixfixture.vulnerable",
+      "artifactId": "vulnerable-library"
     },
     "currentVersion": "1.0.0",
     "targetVersion": "1.1.0",
@@ -21,28 +21,19 @@
       "source": "CANONICAL_REPORT",
       "occurrencePathId": "scafixfixture.local:app:1.0.0/0"
     },
-    "pomSha256": "",
+    "pomSha256": "d14bf1d1d248cf61bba3730b0d5316329d0720ed4c895b36e8a7b9308668d895",
     "status": "PLANNED",
     "warnings": [ ],
     "errors": [ ],
     "details": {
-      "sourceSection": "DEPENDENCY_MANAGEMENT",
-      "sourceCoordinates": "scafixfixture.external:company-parent-par6",
-      "versionExpression": "1.2.0",
-      "affectedLibraries": "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves": "CVE-2026-1502",
-      "occurrencePaths": "scafixfixture.local:app:1.0.0/0",
-      "sourceOwnership": "EXTERNAL_PARENT",
-      "propertyOwnership": "UNKNOWN",
-      "editCurrentExpression": "1.0.0",
+      "editKind": "PARENT",
+      "changeKey": "scafixfixture.local:local-parent-par6:1.0.0|UPGRADE_PARENT|PARENT|scafixfixture.external:platform-parent-par6",
+      "scafixTmp": { "matches": ".*\\.scafix-tmp$" },
       "targetElements": "/project/parent/version"
     },
     "errorMessage": null
   } ],
-  "warnings": [ {
-    "reason": "NO_VERSION_RECOMMENDATION",
-    "message": "library=scafixfixture.vulnerable:vulnerable-library currentVersion=1.3.0 updateLevel=MINOR"
-  } ],
+  "warnings": [ ],
   "errors": [ ],
-  "status": null
+  "status": "PLANNED"
 }

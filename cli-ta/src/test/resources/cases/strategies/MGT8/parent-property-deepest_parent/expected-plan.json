@@ -1,47 +1,39 @@
 {
-  "schemaVersion": 1,
-  "repository": {},
-  "updateLevel": "MINOR",
-  "items": [
-    {
-      "project": {
-        "groupId": "scafixfixture.local",
-        "artifactId": "deepest-parent",
-        "version": "1.0.0",
-        "pomPath": "pom.xml"
-      },
-      "artifact": {
-        "groupId": "scafixfixture.vulnerable",
-        "artifactId": "vulnerable-library"
-      },
-      "currentVersion": "1.2.0",
-      "targetVersion": "1.3.0",
-      "strategy": "CVE_OVERRIDE",
-      "finding": {
-        "identifier": "CVE-2026-1156",
-        "source": "CANONICAL_REPORT",
-        "occurrencePathId": "scafixfixture.local:app-b:1.0.0/0"
-      },
-      "pomSha256": "5feebb465f9fd6ab7927799249f797db00114d6d5c86c664bcdf1d08af926be6",
-      "status": "PLANNED",
-      "warnings": [],
-      "errors": [],
-      "details": {
-        "sourceSection": "DEPENDENCIES",
-        "sourceCoordinates": "scafixfixture.external:external-managed-parent",
-        "versionExpression": "1.2.0",
-        "affectedLibraries": "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-        "affectedCves": "CVE-2026-1156",
-        "occurrencePaths": "scafixfixture.local:app-b:1.0.0/0",
-        "sourceOwnership": "FOREIGN_PROJECT",
-        "propertyOwnership": "UNKNOWN",
-        "targetElements": "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override.scafixfixture.vulnerable.vulnerable-library",
-        "propertyName": "cve-override.scafixfixture.vulnerable.vulnerable-library"
-      },
-      "errorMessage": null
-    }
-  ],
-  "warnings": [],
-  "errors": [],
-  "status": null
+  "schemaVersion" : 1,
+  "repository" : { },
+  "updateLevel" : "MINOR",
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.local",
+      "artifactId" : "deepest-parent",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
+    },
+    "currentVersion" : "1.2.0",
+    "targetVersion" : "1.3.0",
+    "strategy" : "PARENT_PROPERTY_OVERRIDE",
+    "finding" : {
+      "identifier" : "CVE-2026-1156",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "scafixfixture.local:app-b:1.0.0/0"
+    },
+    "pomSha256" : "bf4dbe6921cfdc67a8a00880355ba5c8cab7708922c043a68a39a6c987c9608b",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "changeKey" : "scafixfixture.local:deepest-parent:1.0.0|PARENT_PROPERTY_OVERRIDE|library.version",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
+      "propertyName" : "library.version",
+      "targetElements" : "/project/properties/library.version"
+    },
+    "errorMessage" : null
+  } ],
+  "warnings" : [ ],
+  "errors" : [ ],
+  "status" : "PLANNED"
 }

@@ -2,11 +2,37 @@
   "schemaVersion" : 1,
   "repository" : { },
   "updateLevel" : "MINOR",
-  "items" : [ ],
-  "warnings" : [ {
-    "reason" : "VERSION_SOURCE_UNRESOLVED",
-    "message" : "projectId=scafixfixture.local:app:1.0.0 library=scafixfixture.vulnerable:vulnerable-library:1.2.0 reason=COMPLEX_VERSION_EXPRESSION"
+  "items" : [ {
+    "project" : {
+      "groupId" : "scafixfixture.local",
+      "artifactId" : "app",
+      "version" : "1.0.0",
+      "pomPath" : "pom.xml"
+    },
+    "artifact" : {
+      "groupId" : "scafixfixture.vulnerable",
+      "artifactId" : "vulnerable-library"
+    },
+    "currentVersion" : "1.2.0",
+    "targetVersion" : "1.3.0",
+    "strategy" : "CVE_OVERRIDE",
+    "finding" : {
+      "identifier" : "CVE-2026-1108",
+      "source" : "CANONICAL_REPORT",
+      "occurrencePathId" : "scafixfixture.local:app:1.0.0/0"
+    },
+    "pomSha256" : "586d9bab7845961011eb0fea84a941984f040eae470e7c68222f3c99eece46f6",
+    "status" : "PLANNED",
+    "warnings" : [ ],
+    "errors" : [ ],
+    "details" : {
+      "changeKey" : "scafixfixture.local:app:1.0.0|CVE_OVERRIDE|scafixfixture.vulnerable:vulnerable-library",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
+      "targetElements" : "/project/dependencyManagement/dependencies/dependency,/project/properties/cve-override"
+    },
+    "errorMessage" : null
   } ],
+  "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

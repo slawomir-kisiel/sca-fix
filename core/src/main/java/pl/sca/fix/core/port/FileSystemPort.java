@@ -20,6 +20,9 @@ public interface FileSystemPort {
 
     void createDirectories(Path directory);
 
+    /** Creates a uniquely named temporary file in the supplied directory. */
+    Path createTempFile(Path directory, String prefix, String suffix);
+
     void writeBytes(Path path, byte[] content);
 
     /** Moves one exact file to another path. */

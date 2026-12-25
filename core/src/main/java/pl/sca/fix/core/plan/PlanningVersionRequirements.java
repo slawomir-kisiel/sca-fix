@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.Map;
 import java.util.LinkedHashMap;
+import java.util.HashSet;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import pl.sca.fix.core.maven.EffectivePom;
@@ -20,6 +21,7 @@ import pl.sca.fix.core.report.DependencyTreeOccurrence;
 import pl.sca.fix.core.report.ProjectTree;
 import pl.sca.fix.core.report.VulnerableLibrary;
 import pl.sca.fix.core.maven.DependencyTreeNode;
+import pl.sca.fix.core.maven.VersionCacheDocument;
 
 /** Resolves every dependency coordinate whose version is controlled by a reported property's source. */
 public final class PlanningVersionRequirements {
@@ -104,6 +106,60 @@ public final class PlanningVersionRequirements {
         String identity = propertySource == null ? null : propertySource.physicalPropertyKey();
         if (identity == null || projects == null) return List.of();
         return index(projects, repository).getOrDefault(identity, List.of());
+    }
+
+    /**
+     * Calculates a recommendation from versions that every consumer of the
+     * same physical property can resolve.  The policy is applied only after
+     * the intersection is built, so a shared property can never be advanced
+     * for one dependency to a value unavailable to another dependency.
+     */
+    public pl.sca.fix.core.maven.VersionRecommendation recommendSharedProperty(
+            VersionSource propertySource, String groupId, String artifactId, String currentVersion,
+            List<VersionCacheDocument.VersionEntry> primaryVersions, PipelineVersionPolicy policy,
+            List<PlanningProject> projects, Path repository,
+            Map<String, List<VersionCacheDocument.VersionEntry>> versionsByCoordinate,
+            boolean cveOverride) {
+        List<SharedPropertyLibrary> consumers = librariesFor(propertySource, projects, repository);
+        if (consumers.isEmpty()) {
+            return cveOverride ? policy.recommendCveOverride(groupId, artifactId, currentVersion, primaryVersions)
+                    : policy.recommendNormal(groupId, artifactId, currentVersion, primaryVersions);
+        }
+
+        Set<String> commonVersions = null;
+        for (SharedPropertyLibrary consumer : consumers) {
+            // The shared-property restriction is meaningful only when the
+            // caller supplied version metadata for every consumer.  Some
+            // callers intentionally load only the primary coordinate; in
+            // that case preserve the ordinary recommendation instead of
+            // treating an absent cache entry as an empty version set.
+            if (versionsByCoordinate == null || !versionsByCoordinate.containsKey(consumer.key())) {
+                return cveOverride ? policy.recommendCveOverride(groupId, artifactId, currentVersion, primaryVersions)
+                        : policy.recommendNormal(groupId, artifactId, currentVersion, primaryVersions);
+            }
+            List<VersionCacheDocument.VersionEntry> versions = versionsByCoordinate.get(consumer.key());
+            Set<String> available = new HashSet<>();
+            versions.stream().map(VersionCacheDocument.VersionEntry::version)
+                    .filter(version -> version != null && !version.isBlank())
+                    .forEach(available::add);
+            if (commonVersions == null) commonVersions = available;
+            else {
+                Set<String> intersection = new HashSet<>(commonVersions);
+                intersection.retainAll(available);
+                commonVersions = intersection;
+            }
+            if (commonVersions.isEmpty()) break;
+        }
+        if (commonVersions == null || commonVersions.isEmpty()) {
+            return cveOverride ? policy.recommendCveOverride(groupId, artifactId, currentVersion, List.of())
+                    : policy.recommendNormal(groupId, artifactId, currentVersion, List.of());
+        }
+
+        Set<String> allowedVersions = Set.copyOf(commonVersions);
+        List<VersionCacheDocument.VersionEntry> candidates = primaryVersions == null ? List.of()
+                : primaryVersions.stream().filter(entry -> allowedVersions.contains(entry.version())).toList();
+        return cveOverride ? policy.recommendCveOverride(groupId, artifactId, currentVersion, candidates)
+                : policy.recommendNormal(groupId, artifactId, currentVersion, candidates);
     }
 
     /**

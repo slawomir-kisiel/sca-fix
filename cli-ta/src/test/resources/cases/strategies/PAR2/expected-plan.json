@@ -19,28 +19,21 @@
     "finding" : {
       "identifier" : "CVE-2026-1001",
       "source" : "CANONICAL_REPORT",
-      "occurrencePathId" : "scafixfixture.local:app:1.0.0/0"
+      "occurrencePathId" : "scafixfixture.local:managed-parent-par2:1.0.0/0"
     },
-    "pomSha256" : "c26f782a8a95402c071bdb65c13077d9ab79be2560b1209d1b68dee7646461db",
+    "pomSha256" : "1818ba698132c68b7436fb9168bca3ab48559b20ea3b060d330bf2783186bd0c",
     "status" : "PLANNED",
     "warnings" : [ ],
     "errors" : [ ],
     "details" : {
-      "sourceSection" : "DEPENDENCIES",
-      "sourceCoordinates" : "scafixfixture.local:managed-parent-par2",
-      "sourcePomPath" : "pom.xml",
+      "changeKey" : "scafixfixture.local:managed-parent-par2:1.0.0|PROPERTY|library.version",
+      "scafixTmp" : { "matches" : ".*\\.scafix-tmp$" },
       "propertyName" : "library.version",
-      "versionExpression" : "${library.version}",
-      "affectedLibraries" : "scafixfixture.vulnerable:vulnerable-library:1.2.0",
-      "affectedCves" : "CVE-2026-1001",
-      "occurrencePaths" : "scafixfixture.local:app:1.0.0/0",
-      "sourceOwnership" : "LOCAL_REPOSITORY",
-      "propertyOwnership" : "LOCAL_REPOSITORY",
       "targetElements" : "/project/properties/library.version"
     },
     "errorMessage" : null
   } ],
   "warnings" : [ ],
   "errors" : [ ],
-  "status" : null
+  "status" : "PLANNED"
 }

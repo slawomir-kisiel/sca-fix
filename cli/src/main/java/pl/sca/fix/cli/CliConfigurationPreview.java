@@ -79,7 +79,7 @@ public final class CliConfigurationPreview {
                 new String[]{"--version-pattern <lista>", "Filtr zgodności pełnej wersji biblioteki."},
                 new String[]{"--cve-override-version-pattern <lista>", "Filtr zgodności pełnej wersji dla CVE_OVERRIDE."},
                 new String[]{"--managed-external-projects <lista>", "Zarządzane zewnętrzne projekty groupId:artifactId; wildcardy, lista po przecinku."},
-                new String[]{"--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT", "Miejsce tworzenia override property parenta; domyślnie DEEPEST_PARENT."},
+                new String[]{"--parent-property-override-strategy PROJECT|DEEPEST_PARENT", "Miejsce tworzenia override property parenta; domyślnie DEEPEST_PARENT."},
                 new String[]{"--ambiguous-strategy ALL|SKIP|COMMON_SOURCE", "Strategia obsługi niejednoznacznych wystąpień; domyślnie ALL."},
                 new String[]{"--version-info-ttl <R1d,S10m>", "TTL cache wersji release/snapshot."},
                 new String[]{"--threads <liczba>", "Rownolegla analiza projektow Maven (domyslnie 1)."},
@@ -173,7 +173,7 @@ public final class CliConfigurationPreview {
         System.out.println("  --version-pattern <lista>   Filtr zgodności pełnej wersji biblioteki.");
         System.out.println("  --cve-override-version-pattern <lista>   Filtr zgodności pełnej wersji dla CVE_OVERRIDE.");
         System.out.println("  --managed-external-projects <lista>   Zewnętrzne projekty groupId:artifactId, lista po przecinku.");
-        System.out.println("  --parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT (domyślnie DEEPEST_PARENT)");
+        System.out.println("  --parent-property-override-strategy PROJECT|DEEPEST_PARENT (domyślnie DEEPEST_PARENT)");
         System.out.println("  --ambiguous-strategy ALL|SKIP|COMMON_SOURCE (domyślnie ALL)");
         System.out.println("  --version-info-ttl <R1d,S10m>  TTL cache wersji release/snapshot.");
         System.out.println("  --threads <liczba>              Rownolegla analiza projektow Maven (domyslnie 1).");

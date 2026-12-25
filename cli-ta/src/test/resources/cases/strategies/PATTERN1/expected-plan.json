@@ -26,15 +26,8 @@
       "warnings": [],
       "errors": [],
       "details": {
-        "sourceSection": "DEPENDENCIES",
-        "sourceCoordinates": "fixtures.scafix:pattern-app",
-        "sourcePomPath": "pom.xml",
-        "versionExpression": "1.2.0-springboot-4.1.2",
-        "affectedLibraries": "scafixfixture.vulnerable:vulnerable-library:1.2.0-springboot-4.1.2",
-        "affectedCves": "CVE-2026-1001",
-        "occurrencePaths": "fixtures.scafix:pattern-app:1.0.0/0",
-        "sourceOwnership": "ANALYZED_PROJECT",
-        "propertyOwnership": "UNKNOWN",
+      "changeKey": "fixtures.scafix:pattern-app:1.0.0|DIRECT_DEPENDENCY|scafixfixture.vulnerable:vulnerable-library",
+      "scafixTmp": { "matches": ".*\\.scafix-tmp$" },
         "targetElements": "/project/dependencies/dependency/version"
       },
       "errorMessage": null
@@ -42,5 +35,5 @@
   ],
   "warnings": [],
   "errors": [],
-  "status": null
+  "status": "PLANNED"
 }

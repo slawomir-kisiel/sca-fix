@@ -18,7 +18,15 @@ Opcje można podawać w postaci `--opcja wartość` albo `--opcja=wartość`. Li
 
 ## OPIS
 
-CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. `scan` wykrywa projekty, analizuje zależności, wczytuje lub generuje raport, koreluje podatności i buduje plan. Platforma jest wybierana przez `--platform`; brak parametru oznacza Maven. Dla .NET pipeline korzysta z plików `*.csproj`, `project.assets.json`, central package management i feedów NuGet. `override-review` pozostaje operacją Maven. `apply` stosuje wcześniej zapisany plan albo plan z workspace.
+CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. W wersji 0.8.0
+planowanie Maven działa transakcyjnie: każda zaakceptowana zmiana jest od razu
+widoczna dla kolejnych decyzji, a nieudana próba jest wycofywana bez utraty
+wcześniejszych zmian. `scan` wykrywa projekty, analizuje zależności, wczytuje lub
+generuje raport, koreluje podatności i buduje plan. Platforma jest wybierana przez
+`--platform`; brak parametru oznacza Maven. Dla .NET pipeline korzysta z plików
+`*.csproj`, `project.assets.json`, central package management i feedów NuGet.
+`override-review` pozostaje operacją Maven. `apply` stosuje wcześniej zapisany
+plan albo plan z workspace.
 
 Podczas planowania wersji CLI uwzględnia repozytoria Maven z effective POM-u projektu,
 który deklaruje zewnętrznego parenta, a także globalne repozytoria domyślne. Dzięki temu
@@ -347,8 +355,8 @@ fragmentu.
 `--ambiguous-strategy STRATEGIA`
 : Sposób wyboru wystąpień, gdy ta sama biblioteka ma wiele ścieżek. Obsługiwane wartości: `ALL`, `SKIP`, `COMMON_SOURCE`. Domyślnie `ALL`.
 
-`--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT`
-: Miejsce zapisu `PARENT_PROPERTY_OVERRIDE`. `DEEPEST_PARENT` (domyślnie) wybiera ostatni lokalny projekt przed zewnętrzną granicą źródła wersji. `DEEPEST_COMMON_PARENT` wybiera najgłębszy wspólny projekt zarządzany w repozytorium, a `PROJECT` zapisuje override w analizowanym projekcie.
+`--parent-property-override-strategy PROJECT|DEEPEST_PARENT`
+: Miejsce zapisu `PARENT_PROPERTY_OVERRIDE`. `DEEPEST_PARENT` (domyślnie) wybiera ostatni lokalny projekt przed zewnętrzną granicą źródła wersji, a `PROJECT` zapisuje override w analizowanym projekcie.
 
 `--version-info-ttl TTL`
 : Czas przechowywania informacji o wersjach w cache, osobno dla release i snapshot. Przykład: `R1d,S10m` oznacza jeden dzień dla release i 10 minut dla snapshotów.
@@ -583,7 +591,6 @@ gdy wersja pochodzi z zewnętrznego parenta:
 | Wartość | Działanie |
 |---|---|
 | `PROJECT` | zapis w projekcie, dla którego utworzono plan; |
-| `DEEPEST_COMMON_PARENT` | zapis w najgłębszym wspólnym lokalnym parentcie; |
 | `DEEPEST_PARENT` | zapis w najbliższym źródłu, ostatnim lokalnym parentcie przed granicą zewnętrzną. |
 
 `DEEPEST_PARENT` jest wartością domyślną:
