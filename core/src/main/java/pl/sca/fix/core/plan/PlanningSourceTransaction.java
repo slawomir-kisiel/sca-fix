@@ -114,9 +114,24 @@ public final class PlanningSourceTransaction {
     }
 
     public Set<Path> touched() { return Set.copyOf(touched); }
+
+    /** Returns sources whose current content differs from the transaction baseline. */
+    public Set<Path> changedSources() {
+        Set<Path> changed = new LinkedHashSet<>();
+        for (Map.Entry<Path, String> entry : originalHashes.entrySet()) {
+            Path source = entry.getKey();
+            if (files.exists(source) && !entry.getValue().equals(files.sha256(source))) changed.add(source);
+        }
+        return Set.copyOf(changed);
+    }
     /** Returns the hash captured before the first transaction edit. */
     public String originalHash(Path source) {
         return originalHashes.get(normalize(source));
+    }
+
+    /** Returns the hash expected for the current cumulative transaction state. */
+    public String expectedHash(Path source) {
+        return expectedHashes.get(normalize(source));
     }
     public State state() { return state; }
     public void fail() { state = State.FAILED; }

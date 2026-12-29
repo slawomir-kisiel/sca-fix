@@ -9,7 +9,9 @@ public record PlanningProject(String projectId, Path pomPath, EffectivePom effec
                               boolean editable) {
     public PlanningProject {
         projectId = Objects.requireNonNull(projectId, "projectId").trim();
-        pomPath = Objects.requireNonNull(pomPath, "pomPath");
+        // PlanningProject is a repository-state model. Keeping one canonical
+        // absolute path prevents every consumer from re-resolving the same POM.
+        pomPath = Objects.requireNonNull(pomPath, "pomPath").toAbsolutePath().normalize();
         effectivePom = Objects.requireNonNull(effectivePom, "effectivePom");
     }
 }

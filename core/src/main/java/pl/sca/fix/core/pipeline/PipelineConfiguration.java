@@ -10,6 +10,7 @@ import pl.sca.fix.core.plan.CustomUpdateLevelRules;
 import pl.sca.fix.core.plan.UpdateLevelPatternRules;
 import pl.sca.fix.core.plan.ManagedExternalProjectRules;
 import pl.sca.fix.core.plan.RejectPatternRules;
+import pl.sca.fix.core.plan.ValidateChange;
 import pl.sca.fix.core.report.UpdateLevel;
 
 /** Effective, non-secret configuration persisted with a workspace. */
@@ -31,7 +32,7 @@ public record PipelineConfiguration(
         String proxyUsername,
         String proxyPassword,
         List<String> disabledStrategies,
-        @JsonProperty("updateSkipLibraries") List<String> skipLibraries,
+        @JsonProperty("skipLibraries") List<String> skipLibraries,
         UpdateLevel cveOverrideUpdateLevel,
         ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
         @JsonProperty("updateAll") boolean updateAll,
@@ -59,7 +60,11 @@ public record PipelineConfiguration(
         List<String> rejectPatterns,
         List<String> cveOverrideRejectPatterns,
         String branch,
-        String commitMessagePattern) {
+        String commitMessagePattern,
+        ValidateChange validateChange,
+        List<String> skipProjects,
+        List<String> folders,
+        List<String> skipFolders) {
 
     @JsonCreator
     public PipelineConfiguration(@JsonProperty("schemaVersion") int schemaVersion,
@@ -79,7 +84,7 @@ public record PipelineConfiguration(
                                  @JsonProperty("proxyUsername") String proxyUsername,
                                  @JsonProperty("proxyPassword") String proxyPassword,
                                  @JsonProperty("disabledStrategies") List<String> disabledStrategies,
-                                 @JsonProperty("updateSkipLibraries") List<String> skipLibraries,
+                                 @JsonProperty("skipLibraries") List<String> skipLibraries,
                                  @JsonProperty("cveOverrideUpdateLevel") UpdateLevel cveOverrideUpdateLevel,
                                  @JsonProperty("parentPropertyOverrideStrategy") ParentPropertyOverrideStrategy parentPropertyOverrideStrategy,
                                  @JsonProperty("updateAll") boolean updateAll,
@@ -107,7 +112,11 @@ public record PipelineConfiguration(
                                  @JsonProperty("rejectPatterns") List<String> rejectPatterns,
                                  @JsonProperty("cveOverrideRejectPatterns") List<String> cveOverrideRejectPatterns,
                                  @JsonProperty("branch") String branch,
-                                 @JsonProperty("commitMessagePattern") String commitMessagePattern) {
+                                 @JsonProperty("commitMessagePattern") String commitMessagePattern,
+                                 @JsonProperty("validateChange") ValidateChange validateChange,
+                                 @JsonProperty("skipProjects") List<String> skipProjects,
+                                 @JsonProperty("folders") List<String> folders,
+                                 @JsonProperty("skipFolders") List<String> skipFolders) {
         if (schemaVersion != 1) throw new IllegalArgumentException("Unsupported configuration schemaVersion: " + schemaVersion);
         this.schemaVersion = schemaVersion;
         this.repository = required(repository, "repository");
@@ -158,6 +167,10 @@ public record PipelineConfiguration(
         this.branch = branch == null || branch.isBlank() ? null : branch.trim();
         this.commitMessagePattern = commitMessagePattern == null || commitMessagePattern.isBlank()
                 ? null : commitMessagePattern;
+        this.validateChange = validateChange == null ? ValidateChange.NEVER : validateChange;
+        this.skipProjects = cleanList(skipProjects);
+        this.folders = cleanList(folders);
+        this.skipFolders = cleanList(skipFolders);
     }
 
     public PipelineConfiguration(int schemaVersion, String repository, String workspaceRoot, String pomsRoot,
@@ -169,7 +182,8 @@ public record PipelineConfiguration(
                 List.of(), List.of(), UpdateLevel.PATCH, ParentPropertyOverrideStrategy.DEEPEST_PARENT, false,
                 List.of(), List.of(), List.of(), List.of(), List.of(),
                 null, null, null, null, "ALL", "R1d,S10m", false, 1, "SUCCESS",
-                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null);
+                null, "nvd", "ossindex", "12.1.9", "json", null, BuildPlatform.MAVEN, List.of(), List.of(), null, null,
+                ValidateChange.NEVER, List.of(), List.of(), List.of());
     }
 
     public static PipelineConfiguration from(PipelineRequest request) {
@@ -186,7 +200,8 @@ public record PipelineConfiguration(
                 request.resultMode(), request.nvdApiKey(), request.nvdApiServerId(), request.ossIndexServerId(),
                 request.dependencyCheckVersion(), request.reportFormat(), request.pushBranch(), request.platform(),
                 request.rejectPatterns(), request.cveOverrideRejectPatterns(), request.branch(),
-                request.commitMessagePattern());
+                request.commitMessagePattern(), request.validateChange(), request.skipProjects(), request.folders(),
+                request.skipFolders());
     }
 
     public PipelineRequest toRequest(String workspaceId, PipelineMode mode) {
@@ -198,13 +213,20 @@ public record PipelineConfiguration(
                 managedExternalProjects, reportSource, reportInput, reportOutput, plan, ambiguousStrategy,
                 versionInfoTtl, verbose, threads, resultMode, nvdApiKey, nvdApiServerId, ossIndexServerId,
                 dependencyCheckVersion, reportFormat, pushBranch, platform, rejectPatterns,
-                cveOverrideRejectPatterns, branch, push, commitMessagePattern);
+                cveOverrideRejectPatterns, branch, push, commitMessagePattern, validateChange,
+                skipProjects, folders, skipFolders);
     }
 
     private static String required(String value, String field) {
         Objects.requireNonNull(value, field + " must not be null");
         if (value.isBlank()) throw new IllegalArgumentException(field + " must not be blank");
         return value;
+    }
+
+    private static List<String> cleanList(List<String> values) {
+        return values == null ? List.of() : values.stream()
+                .filter(value -> value != null && !value.isBlank())
+                .map(String::trim).distinct().toList();
     }
 
 }

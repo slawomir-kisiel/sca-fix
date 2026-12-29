@@ -1,12 +1,28 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project xmlns="http://maven.apache.org/POM/4.0.0">
   <modelVersion>4.0.0</modelVersion>
-  <parent><groupId>scafixfixture.b71</groupId><artifactId>parent-a</artifactId><version>1.0.0</version><relativePath>../pom.xml</relativePath></parent>
+  <parent>
+    <groupId>scafixfixture.b71</groupId>
+    <artifactId>parent-a</artifactId>
+    <version>1.0.0</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
   <artifactId>child-b</artifactId>
-  <dependencyManagement><dependencies>
-    <dependency><groupId>scafixfixture.b71</groupId><artifactId>library-a</artifactId><version>${a.version}</version><type>pom</type></dependency>
-  </dependencies></dependencyManagement>
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>scafixfixture.b71</groupId>
+        <artifactId>library-a</artifactId>
+        <version>${a.version}</version>
+        <type>pom</type>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
   <dependencies>
-    <dependency><groupId>scafixfixture.b71</groupId><artifactId>library-a</artifactId><type>pom</type></dependency>
+    <dependency>
+      <groupId>scafixfixture.b71</groupId>
+      <artifactId>library-a</artifactId>
+      <type>pom</type>
+    </dependency>
   </dependencies>
 </project>

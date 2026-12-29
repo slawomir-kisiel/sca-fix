@@ -10,7 +10,7 @@ import pl.sca.fix.core.pipeline.ScaFixPipeline;
 public final class PlanTableRenderer {
     private static final int DEPENDENCY_LIMIT = 60;
     private static final int WARNING_MESSAGE_LIMIT = 100;
-    private static final String[] HEADERS = {"Dependency", "Current", "Target", "Project", "Strategy", "Status"};
+    private static final String[] HEADERS = {"Dependency / Property Name", "Current", "Target", "Project", "Strategy", "Status"};
 
     public static String renderStageHeader(ScaFixPipeline.StageProgress progress) {
         Objects.requireNonNull(progress, "progress must not be null");
@@ -64,7 +64,7 @@ public final class PlanTableRenderer {
         }
         String[] headers = includeStatus
                 ? HEADERS
-                : new String[]{"Dependency", "Current", "Target", "Project", "Strategy"};
+                : new String[]{"Dependency / Property Name", "Current", "Target", "Project", "Strategy"};
         int[] widths = widths(values, headers);
         StringBuilder result = new StringBuilder("Plan:\n");
         border(result, widths);

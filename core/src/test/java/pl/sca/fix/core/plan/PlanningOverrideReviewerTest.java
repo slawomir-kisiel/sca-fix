@@ -79,7 +79,7 @@ class PlanningOverrideReviewerTest {
                 <project><groupId>g</groupId><artifactId>child</artifactId><version>1</version>
                   <parent><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></parent>
                   <properties><library.version>1.0.0</library.version></properties>
-                  <dependencies><dependency><groupId>x</groupId><artifactId>library</artifactId></dependency></dependencies>
+                  <dependencies><dependency><groupId>x</groupId><artifactId>library</artifactId><version>${library.version}</version></dependency></dependencies>
                 </project>
                 """);
         EffectivePom child = model("child", List.of(dep("x", "library", "1.0.0", "g:child:1", "library.version")),

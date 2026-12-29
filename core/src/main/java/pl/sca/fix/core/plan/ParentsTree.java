@@ -119,7 +119,9 @@ public final class ParentsTree {
                     ignored -> new MutableNode(id, false, project.effectivePom().version()));
             if (building.add(id)) {
                 EffectivePom.Dependency parent = project.effectivePom().parent();
-                if (parent != null) node.parent = ensure(parent.groupId(), parent.artifactId(), parent.version());
+                if (parent != null) {
+                    node.parent = ensure(parent.groupId(), parent.artifactId(), parent.version());
+                }
                 addBoms(node, sourceReader.read(project.pomPath()));
                 finish(node);
                 building.remove(id);

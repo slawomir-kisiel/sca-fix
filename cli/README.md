@@ -18,11 +18,26 @@ Opcje można podawać w postaci `--opcja wartość` albo `--opcja=wartość`. Li
 
 ## OPIS
 
-CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. `scan` wykrywa projekty, analizuje zależności, wczytuje lub generuje raport, koreluje podatności i buduje plan. Platforma jest wybierana przez `--platform`; brak parametru oznacza Maven. Dla .NET pipeline korzysta z plików `*.csproj`, `project.assets.json`, central package management i feedów NuGet. `override-review` pozostaje operacją Maven. `apply` stosuje wcześniej zapisany plan albo plan z workspace.
+CLI prowadzi operację przez etapy pipeline’u zapisane w workspace. W wersji 0.8.0
+planowanie Maven działa transakcyjnie: każda zaakceptowana zmiana jest od razu
+widoczna dla kolejnych decyzji, a nieudana próba jest wycofywana bez utraty
+wcześniejszych zmian. `scan` wykrywa projekty, analizuje zależności, wczytuje lub
+generuje raport, koreluje podatności i buduje plan. Platforma jest wybierana przez
+`--platform`; brak parametru oznacza Maven. Dla .NET pipeline korzysta z plików
+`*.csproj`, `project.assets.json`, central package management i feedów NuGet.
+`override-review` pozostaje operacją Maven. `apply` stosuje wcześniej zapisany
+plan albo plan z workspace.
 
 Podczas planowania wersji CLI uwzględnia repozytoria Maven z effective POM-u projektu,
 który deklaruje zewnętrznego parenta, a także globalne repozytoria domyślne. Dzięki temu
 wersje parentów mogą być wyszukiwane również w prywatnych feedach zdefiniowanych w projekcie.
+
+Planowanie zależności tranzytywnych pracuje na zapisanym bezpośrednim roocie oraz
+bieżącym dependency tree projektu. Najpierw może zostać zaktualizowany root
+wprowadzający podatność, a po ponownym odczycie drzewa planowanie może przejść do
+samej biblioteki podatnej. W planie rozróżniane są `artifact`, `vulnerableArtifact`
+i `directRoot`; dzięki temu wpis opisuje zarówno faktyczną zmianę, jak i źródło
+transytywnego wystąpienia.
 
 Program wymaga Javy oraz dostępnego polecenia Git. Platforma Maven wymaga także Maven; platforma .NET wymaga SDK `dotnet` do restore/build/test. Dla źródła raportu `owasp` wymagany jest dostęp sieciowy do odpowiednich feedów i usług używanych przez OWASP Dependency-Check.
 
@@ -166,6 +181,20 @@ Przed `apply` warto wykonać restore, a po zastosowaniu planu uruchomić restore
 
 `--projects LISTA`
 : Projekty Maven do uwzględnienia, podane jako lista `groupId:artifactId`, oddzielona przecinkami. Domyślnie `*`, czyli wszystkie wykryte projekty.
+
+`--folders LISTA`
+: Dodaje projekty, których `pom.xml` znajduje się w podanych folderach repozytorium
+  lub w ich podfolderach. Folder może być względny względem repozytorium albo
+  absolutny, ale po normalizacji musi znajdować się w repozytorium.
+
+`--skip-projects LISTA`
+: Końcowo wyklucza projekty dopasowane po `groupId:artifactId`. Obsługuje wildcard
+  `*` tak samo jak `--projects`.
+
+`--skip-folders LISTA`
+: Końcowo wyklucza każdy projekt, którego ścieżka do `pom.xml` spełnia
+  `skipFolder.isSubpath(projectPath)`. Obejmuje cały wskazany podkatalog,
+  niezależnie od tego, czy projekt jest parentem, BOM-em czy zwykłym projektem.
 
 `--managed-external-projects LISTA`
 : Lista zewnętrznych projektów Maven traktowanych jako zarządzane podczas planowania
@@ -347,8 +376,21 @@ fragmentu.
 `--ambiguous-strategy STRATEGIA`
 : Sposób wyboru wystąpień, gdy ta sama biblioteka ma wiele ścieżek. Obsługiwane wartości: `ALL`, `SKIP`, `COMMON_SOURCE`. Domyślnie `ALL`.
 
-`--parent-property-override-strategy PROJECT|DEEPEST_COMMON_PARENT|DEEPEST_PARENT`
-: Miejsce zapisu `PARENT_PROPERTY_OVERRIDE`. `DEEPEST_PARENT` (domyślnie) wybiera ostatni lokalny projekt przed zewnętrzną granicą źródła wersji. `DEEPEST_COMMON_PARENT` wybiera najgłębszy wspólny projekt zarządzany w repozytorium, a `PROJECT` zapisuje override w analizowanym projekcie.
+`--version-match EXACT|IGNORE`
+: Sposób dopasowania wersji biblioteki z raportu do wersji rozwiązanej w drzewie
+  zależności. `EXACT` (domyślnie) planuje tylko occurrence z wersją równą wersji
+  raportowanej. `IGNORE` dopasowuje wystąpienia wyłącznie po
+  `groupId:artifactId`, niezależnie od wersji. Różnica wersji nie generuje
+  warningu `REPORT_VERSION_MISMATCH`.
+
+`--validate-change ALWAYS|NEVER` steruje walidacją techniczną pojedynczej
+zmiany podczas planowania. Domyślne `NEVER` pomija walidację przez Maven.
+`ALWAYS` wymusza walidację, a `NEVER` zapisuje poprawnie zastosowaną zmianę bez generowania
+effective-POM-u i dependency-tree dla tej próby; stan cache zostaje jedynie
+unieważniony i może zostać odświeżony leniwie przez kolejny etap.
+
+`--parent-property-override-strategy PROJECT|DEEPEST_PARENT`
+: Miejsce zapisu `PARENT_PROPERTY_OVERRIDE`. `DEEPEST_PARENT` (domyślnie) wybiera ostatni lokalny projekt przed zewnętrzną granicą źródła wersji, a `PROJECT` zapisuje override w analizowanym projekcie.
 
 `--version-info-ttl TTL`
 : Czas przechowywania informacji o wersjach w cache, osobno dla release i snapshot. Przykład: `R1d,S10m` oznacza jeden dzień dla release i 10 minut dla snapshotów.
@@ -365,8 +407,13 @@ fragmentu.
 `--disable-strategy LISTA`
 : Wyłącza wskazane strategie podczas stosowania planu. Strategie podaje się po przecinku, np. `CVE_OVERRIDE,DIRECT_DEPENDENCY`. Dostępne tylko dla `apply` lub `scan --apply`.
 
-`--update-skip LISTA`
-: Pomija wskazane biblioteki przy stosowaniu planu. Reguły mogą wskazywać `groupId`, `groupId:artifactId` lub `groupId:artifactId:wzorzecWersji`; `*` oznacza dowolny ciąg znaków. Bez `*` wersja musi być dokładna. Wiele reguł rozdziela się przecinkami.
+`--skip-libraries LISTA`
+: Pomija wskazane biblioteki podczas planowania i stosowania planu. Reguły mogą
+  wskazywać `groupId`, `groupId:artifactId` lub
+  `groupId:artifactId:wzorzecWersji`; `*` oznacza dowolny ciąg znaków. Bez `*`
+  wersja musi być dokładna. Reguła jest stosowana także do bezpośredniego roota
+  rozpatrywanego jako fallback dla podatności tranzytywnej. Wiele reguł rozdziela
+  się przecinkami.
 
 `--continue ID`
 : Wznawia istniejący workspace i jego stan. Dostępne dla `scan`; wzajemnie wyklucza się z `--restart`. Jeśli workspace zawiera zapisany raport, a nie podano nowego źródła, CLI używa `report.json` z workspace.
@@ -399,7 +446,7 @@ fragmentu.
   z `--ignore-local-changes`. Jeżeli nie podano `--branch`, push dotyczy bieżącego
   brancha.
 
-Opcje `--repository`, `--config`, `--workspace-root`, `--poms-root`, `--verbose`, `--proxy-*`, `--disable-strategy` i `--update-skip` mogą być używane razem z `apply`, z zachowaniem ograniczeń opisanych powyżej.
+Opcje `--repository`, `--config`, `--workspace-root`, `--poms-root`, `--verbose`, `--proxy-*`, `--disable-strategy` i `--skip-libraries` mogą być używane razem z `apply`, z zachowaniem ograniczeń opisanych powyżej.
 
 ### Przełączniki commit/push dla `scan`
 
@@ -583,7 +630,6 @@ gdy wersja pochodzi z zewnętrznego parenta:
 | Wartość | Działanie |
 |---|---|
 | `PROJECT` | zapis w projekcie, dla którego utworzono plan; |
-| `DEEPEST_COMMON_PARENT` | zapis w najgłębszym wspólnym lokalnym parentcie; |
 | `DEEPEST_PARENT` | zapis w najbliższym źródłu, ostatnim lokalnym parentcie przed granicą zewnętrzną. |
 
 `DEEPEST_PARENT` jest wartością domyślną:
@@ -602,16 +648,17 @@ być planowane:
 --disable-strategy 'CVE_OVERRIDE,UPGRADE_EXT_PARENT'
 ```
 
-`--update-skip` przyjmuje listę selektorów bibliotek. Selektor może oznaczać cały
+`--skip-libraries` przyjmuje listę selektorów bibliotek. Selektor może oznaczać cały
 groupId, parę groupId/artifactId albo dokładny wzorzec wersji z wildcardem `*`:
 
 ```bash
---update-skip 'com.google.guava,org.apache:commons-collections4,org.wso2:test-unit:3.*'
+--skip-libraries 'com.google.guava,org.apache:commons-collections4,org.wso2:test-unit:3.*'
 ```
 
 W tym przykładzie pomijane są wszystkie biblioteki z `com.google.guava`,
 `org.apache:commons-collections4` oraz wersje `org.wso2:test-unit` pasujące do
-wzorca `3.*`. `--update-skip` nie usuwa pozycji z planu; blokuje ich zastosowanie.
+wzorca `3.*`. Pasujące pozycje są zachowywane w planie ze statusem `SKIPPED`;
+nie są modyfikowane podczas planowania ani późniejszego `apply`.
 
 `--apply` dołączone do `scan` automatycznie stosuje wygenerowany plan. Można
 połączyć je z `--commit`, `--branch` i `--push`:
@@ -619,7 +666,7 @@ połączyć je z `--commit`, `--branch` i `--push`:
 ```bash
 sca-fix-cli scan --repository ./checkout --report-source file \
   --report-input ./report.json --apply \
-  --disable-strategy CVE_OVERRIDE --update-skip 'org.legacy:*' \
+  --disable-strategy CVE_OVERRIDE --skip-libraries 'org.legacy:*' \
   --branch security-updates --push no-force
 ```
 
@@ -679,7 +726,7 @@ Reguły poziomu aktualizacji można zapisać jako tablice `customUpdateLevels` o
 }
 ```
 
-Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `managedExternalProjects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `versionPatterns`, `cveOverrideVersionPatterns`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `updateSkipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
+Plik `--config` jest obiektem JSON. Klucze mogą używać nazw CLI (`report-source`) albo nazw camelCase (`reportSource`). Obsługiwane są między innymi: `repository`, `projects`, `skipProjects`, `folders`, `skipFolders`, `managedExternalProjects`, `reportSource`, `reportInput`, `reportOutput`, `updateLevel`, `cveOverrideUpdateLevel`, `customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `versionPatterns`, `cveOverrideVersionPatterns`, `ambiguousStrategy`, `parentPropertyOverrideStrategy`, `versionInfoTtl`, `threads`, `ignoreLocalChanges`, `overrideReview`, `workspaceRoot`, `pomsRoot`, `nvdApiKey`, `nvdApiServerId`, `ossIndexServerId`, `dependencyCheckVersion`, `reportFormat`, `proxyHost`, `proxyPort`, `proxyUsername`, `proxyPassword`, `disableStrategy`/`disabledStrategies` oraz `skipLibraries`. `reportOutput` i `reportFormat` są obecnie przyjmowane, ale pipeline ich nie stosuje: raport OWASP pozostaje JSON-em, a jego katalog i nazwa są wyznaczane przez workspace.
 
 W konfiguracji JSON parametr ma nazwę `threads` i przyjmuje dodatnią liczbę całkowitą.
 
@@ -702,12 +749,13 @@ Kolejność pierwszeństwa ustawień: wartości domyślne, konfiguracja workspac
 
 Parametry listowe są scalane zamiast nadpisywane. Wartości z późniejszego źródła
 są dopisywane po wcześniejszych, a duplikaty usuwane z zachowaniem pierwszego
-wystąpienia. Dotyczy to `projects`, `disableStrategy`, `updateSkipLibraries`,
-`customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `versionPatterns`,
+wystąpienia. Dotyczy to `projects`, `disableStrategy`, `skipLibraries`,
+`projects`, `skipProjects`, `folders`, `skipFolders`, `customUpdateLevels`, `cveOverrideCustomUpdateLevels`, `versionPatterns`,
 `cveOverrideVersionPatterns`, `rejectPatterns`,
 `cveOverrideRejectPatterns` oraz `managedExternalProjects`. Listy można podawać
-jako tablice JSON albo jako wartości rozdzielane przecinkami. Domyślne
-`projects=["*"]` jest zastępowane przez pierwszą jawnie podaną listę projektów.
+jako tablice JSON albo jako wartości rozdzielane przecinkami. Brak wartości
+`projects` i `folders` oznacza wszystkie projekty repozytorium; jawne wartości
+obu parametrów tworzą zakres addytywny.
 
 ## PRZYKŁADY
 
@@ -763,7 +811,7 @@ Stosuje plan zapisany w workspace, bez tworzenia commita.
 ### Zastosowanie z pominięciem strategii lub bibliotek
 
 ```text
-sca-fix-cli apply --workspace 20261129-120000 --disable-strategy CVE_OVERRIDE --update-skip org.example:legacy-lib
+sca-fix-cli apply --workspace 20261129-120000 --disable-strategy CVE_OVERRIDE --skip-libraries org.example:legacy-lib
 ```
 
 Nie stosuje wpisów `CVE_OVERRIDE` i pomija zmiany dotyczące wskazanego artefaktu.
@@ -776,7 +824,9 @@ sca-fix-cli apply --repository ./checkout --plan ./plan.json --commit
 
 Plan jest czytany z pliku, zmiany są nakładane, a następnie zapisywane w commicie.
 Treść commita zawiera tabelę `Plan` z pozycjami zastosowanymi w tym commicie
-oraz kolumnami `Dependency`, `Current`, `Target`, `Project` i `Strategy`.
+oraz kolumnami `Dependency / Property Name`, `Current`, `Target`, `Project` i
+`Strategy`. Dla zmian property pierwsza kolumna zawiera nazwę property, ponieważ
+jedna zmiana może zarządzać wieloma bibliotekami.
 
 Własny komunikat można zdefiniować przez `--commit-message-pattern` albo
 `commitMessagePattern` w konfiguracji JSON. Obsługiwane znaczniki to:

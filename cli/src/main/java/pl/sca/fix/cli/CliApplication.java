@@ -25,6 +25,7 @@ public final class CliApplication {
     public static int run(String[] args) {
         boolean verbose = contains(args, "--verbose");
         try {
+            for (String line : CliBanner.render().split("\\R")) LOG.info("{}", line);
             if (args == null || args.length == 0 || contains(args, "--help") || contains(args, "-h")) {
                 try {
                     CliConfigurationPreview.main(new String[]{"--help"});

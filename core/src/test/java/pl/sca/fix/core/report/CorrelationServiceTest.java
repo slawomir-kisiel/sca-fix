@@ -12,32 +12,44 @@ import pl.sca.fix.core.model.ArtifactCoordinate;
 
 class CorrelationServiceTest {
     @Test
-    void differentVersionIsRejectedWithoutExplicitVulnerabilityRange() {
+    void differentVersionIsFilteredWithoutCorrelationWarning() {
         CanonicalScanReport report = report("1.2.3");
         DependencyTree tree = tree("1.4.2", "0.1");
 
         CorrelationEntry entry = new CorrelationService().correlate(report,
                 List.of(new ProjectTree("project", null, tree)), UpdateLevel.MINOR).entries().get(0);
 
-        assertEquals(CorrelationStatus.ORPHAN, entry.status());
+        assertEquals(CorrelationStatus.VERSION_FILTERED, entry.status());
         assertTrue(entry.occurrences().isEmpty());
-        assertTrue(entry.warnings().get(0).startsWith("REPORT_VERSION_MISMATCH:"));
+        assertTrue(entry.warnings().isEmpty());
     }
 
     @Test
-    void differentMajorVersionsAreRejectedWithMismatchWarning() {
+    void differentMajorVersionsAreFilteredWithoutMismatchWarning() {
         CanonicalScanReport report = report("1.2.3");
         CorrelationService service = new CorrelationService();
 
-        assertEquals(CorrelationStatus.ORPHAN, service.correlate(report,
+        assertEquals(CorrelationStatus.VERSION_FILTERED, service.correlate(report,
                 List.of(new ProjectTree("p", null, tree("2.0.1", "0"))), UpdateLevel.MINOR)
                 .entries().get(0).status());
-        assertEquals(CorrelationStatus.ORPHAN, service.correlate(report,
+        assertEquals(CorrelationStatus.VERSION_FILTERED, service.correlate(report,
                 List.of(new ProjectTree("p", null, tree("0.0.1", "0"))), UpdateLevel.MINOR)
                 .entries().get(0).status());
-        assertEquals(1, service.correlate(report,
+        assertEquals(0, service.correlate(report,
                 List.of(new ProjectTree("p", null, tree("2.0.1", "0"))), UpdateLevel.MINOR)
                 .warnings().size());
+    }
+
+    @Test
+    void ignoreVersionMatchAcceptsAnyResolvedVersion() {
+        CorrelationEntry entry = new CorrelationService().correlate(report("1.2.3"),
+                List.of(new ProjectTree("project", null, tree("2.0.1", "0"))),
+                UpdateLevel.MINOR, VersionMatch.IGNORE).entries().get(0);
+
+        assertEquals(CorrelationStatus.MATCHED, entry.status());
+        assertEquals(List.of("project/0"), entry.occurrences().stream()
+                .map(DependencyTreeOccurrence::pathId).toList());
+        assertTrue(entry.warnings().isEmpty());
     }
 
     @Test
@@ -47,7 +59,7 @@ class CorrelationServiceTest {
         assertEquals(CorrelationStatus.MATCHED, service.correlate(report,
                 List.of(new ProjectTree("p", null, tree("1.2.3", "0"))), UpdateLevel.PATCH)
                 .entries().get(0).status());
-        assertEquals(CorrelationStatus.ORPHAN, service.correlate(report,
+        assertEquals(CorrelationStatus.VERSION_FILTERED, service.correlate(report,
                 List.of(new ProjectTree("p", null, tree("1.3.0", "0"))), UpdateLevel.PATCH)
                 .entries().get(0).status());
     }
@@ -64,11 +76,11 @@ class CorrelationServiceTest {
                 List.of(new ProjectTree("project", null, tree("1.2.3", "0"))), UpdateLevel.MINOR);
 
         assertEquals(CorrelationStatus.MATCHED, result.entries().get(0).status());
-        assertEquals(CorrelationStatus.ORPHAN, result.entries().get(1).status());
+        assertEquals(CorrelationStatus.VERSION_FILTERED, result.entries().get(1).status());
         assertEquals(List.of("project/0"), result.entries().get(0).occurrences().stream()
                 .map(DependencyTreeOccurrence::pathId).toList());
-        assertTrue(result.entries().get(1).warnings().get(0).startsWith("REPORT_VERSION_MISMATCH:"));
-        assertEquals(1, result.warnings().size());
+        assertTrue(result.entries().get(1).warnings().isEmpty());
+        assertEquals(0, result.warnings().size());
     }
 
     @Test

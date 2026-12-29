@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import pl.sca.fix.core.model.ProjectModel;
 import pl.sca.fix.core.port.PortTestDoubles;
 
 class ProjectDiscoveryServiceTest {
@@ -101,6 +102,36 @@ class ProjectDiscoveryServiceTest {
                 .projects().size());
         assertEquals(3, service(git).discover(ProjectDiscoveryRequest.cli(repository, List.of("*:sca-fix-*")))
                 .projects().size());
+    }
+
+    @Test
+    void addsProjectsFromFoldersAndAppliesProjectAndFolderExclusions() throws Exception {
+        write("services/api/pom.xml", pom("com.test", "api", "1.0", null, null));
+        write("services/worker/pom.xml", pom("com.test", "worker", "1.0", null, null));
+        write("tools/pom.xml", pom("com.test", "tools", "1.0", null, null));
+        PortTestDoubles.StubGitPort git = git("services/api/pom.xml", "services/worker/pom.xml", "tools/pom.xml");
+
+        ProjectDiscoveryResult result = service(git).discover(ProjectDiscoveryRequest.cli(repository,
+                List.of(), List.of("services"), List.of("com.test:worker"), List.of("tools")));
+
+        assertEquals(List.of(Path.of("services/api/pom.xml")),
+                result.projects().stream().map(ProjectModel::pomPath).toList());
+    }
+
+    @Test
+    void acceptsAbsoluteFolderAndUsesAllProjectsWhenAdditiveScopeIsEmpty() throws Exception {
+        write("a/pom.xml", pom("com.test", "a", "1.0", null, null));
+        write("b/pom.xml", pom("com.test", "b", "1.0", null, null));
+        PortTestDoubles.StubGitPort git = git("a/pom.xml", "b/pom.xml");
+
+        ProjectDiscoveryResult all = service(git).discover(ProjectDiscoveryRequest.cli(repository,
+                List.of(), List.of(), List.of(), List.of()));
+        assertEquals(2, all.projects().size());
+
+        ProjectDiscoveryResult selected = service(git).discover(ProjectDiscoveryRequest.cli(repository,
+                List.of(), List.of(repository.resolve("a").toString()), List.of(), List.of()));
+        assertEquals(List.of(Path.of("a/pom.xml")),
+                selected.projects().stream().map(ProjectModel::pomPath).toList());
     }
 
     @Test

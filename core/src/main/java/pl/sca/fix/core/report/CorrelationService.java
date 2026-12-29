@@ -15,50 +15,56 @@ public final class CorrelationService {
 
     public CorrelationResult correlate(CanonicalScanReport report, List<ProjectTree> analysisProjects,
                                        UpdateLevel updateLevel) {
+        return correlate(report, analysisProjects, updateLevel, VersionMatch.EXACT);
+    }
+
+    public CorrelationResult correlate(CanonicalScanReport report, List<ProjectTree> analysisProjects,
+                                       UpdateLevel updateLevel, VersionMatch versionMatch) {
         if (report == null) throw new IllegalArgumentException("Report is required");
         if (updateLevel == null) updateLevel = UpdateLevel.MINOR;
+        if (versionMatch == null) versionMatch = VersionMatch.EXACT;
         List<CorrelationEntry> entries = new ArrayList<>();
         List<String> warnings = new ArrayList<>();
         for (VulnerableLibrary library : report.vulnerableLibraries()) {
             List<DependencyTreeOccurrence> occurrences = new ArrayList<>();
             List<String> entryWarnings = new ArrayList<>();
+            boolean versionFiltered = false;
             for (ProjectTree project : analysisProjects == null ? List.<ProjectTree>of() : analysisProjects) {
-                collect(library, project, occurrences, warnings, entryWarnings);
+                versionFiltered |= collect(library, project, occurrences, warnings, entryWarnings, versionMatch);
             }
             occurrences.sort(Comparator.comparing(DependencyTreeOccurrence::projectId)
                     .thenComparing(DependencyTreeOccurrence::pathId));
-            CorrelationStatus status = occurrences.isEmpty() ? CorrelationStatus.ORPHAN
+            CorrelationStatus status = occurrences.isEmpty() && versionFiltered ? CorrelationStatus.VERSION_FILTERED
+                    : occurrences.isEmpty() ? CorrelationStatus.ORPHAN
                     : occurrences.size() == 1 ? CorrelationStatus.MATCHED : CorrelationStatus.AMBIGUOUS;
             entries.add(new CorrelationEntry(key(library), status, occurrences, entryWarnings));
         }
         return new CorrelationResult(1, entries, warnings.stream().distinct().toList(), List.of());
     }
 
-    private void collect(VulnerableLibrary library, ProjectTree project,
+    private boolean collect(VulnerableLibrary library, ProjectTree project,
                          List<DependencyTreeOccurrence> occurrences, List<String> warnings,
-                         List<String> entryWarnings) {
+                         List<String> entryWarnings, VersionMatch versionMatch) {
         String key = library.groupId() + ':' + library.artifactId();
+        boolean versionFiltered = false;
         List<String> nodeIds = project.tree().references().getOrDefault(key, List.of());
         Map<String, DependencyTreeNode> nodes = index(project.tree());
         for (String nodeId : nodeIds) {
             DependencyTreeNode node = nodes.get(nodeId);
             if (node == null) { warnings.add("Invalid dependency tree node: " + project.projectId() + '/' + nodeId); continue; }
             String resolvedVersion = node.coordinate().version();
-            if (library.version().equals(resolvedVersion)) {
+            if (versionMatch == VersionMatch.IGNORE || library.version().equals(resolvedVersion)) {
                 LOG.info("Correlation library={} reportedVersion={} resolvedVersion={} project={} occurrencePath={} result=EXACT_MATCH",
                         key, library.version(), resolvedVersion, project.projectId(), project.projectId() + '/' + nodeId);
                 occurrences.add(new DependencyTreeOccurrence(project.projectId(), project.projectId() + '/' + nodeId,
                         nodeId, node.depth(), previous(nodeId), resolvedVersion, "DEPENDENCY"));
                 continue;
             }
-            String mismatch = "library=" + key + " reportedVersion=" + library.version()
-                    + " resolvedVersion=" + resolvedVersion + " project=" + project.projectId()
-                    + " occurrencePath=" + project.projectId() + '/' + nodeId;
-            LOG.info("Correlation {} result=REJECTED reason=no explicit vulnerability range", mismatch);
-            String warning = "REPORT_VERSION_MISMATCH: " + mismatch;
-            warnings.add(warning);
-            entryWarnings.add(warning);
+            LOG.info("Correlation library={} reportedVersion={} resolvedVersion={} project={} occurrencePath={} result=VERSION_FILTERED",
+                    key, library.version(), resolvedVersion, project.projectId(), project.projectId() + '/' + nodeId);
+            versionFiltered = true;
         }
+        return versionFiltered;
     }
 
     private static Map<String, DependencyTreeNode> index(DependencyTree tree) {

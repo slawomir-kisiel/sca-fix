@@ -67,7 +67,8 @@ public final class CliPipelineRunner {
                 configuration.ossIndexServerId(), configuration.dependencyCheckVersion(), configuration.reportFormat(),
                 configuration.pushBranch(), configuration.platform(), configuration.rejectPatterns(),
                 configuration.cveOverrideRejectPatterns(), configuration.branch(), configuration.pushMode(),
-                configuration.commitMessagePattern());
+                configuration.commitMessagePattern(), configuration.validateChange(), configuration.skipProjects(),
+                configuration.folders(), configuration.skipFolders());
 
         LOG.info("Resolved CLI configuration {}", resolvedConfiguration(configuration));
         LOG.info("Starting CLI pipeline command={} mode={} workspaceId={}", configuration.command(), mode,
@@ -109,8 +110,21 @@ public final class CliPipelineRunner {
     }
 
     private PlanTableRenderer.PlanRow row(PlanItem item) {
-        return new PlanTableRenderer.PlanRow(item.artifact().groupId() + ":" + item.artifact().artifactId(),
+        // The table presents the dependency/root affected by the plan item.
+        // vulnerableArtifact is retained for correlation and skip rules.
+        String dependency = isPropertyStrategy(item.strategy())
+                && item.details().get("propertyName") != null
+                && !item.details().get("propertyName").isBlank()
+                ? item.details().get("propertyName")
+                : item.artifact().groupId() + ":" + item.artifact().artifactId();
+        return new PlanTableRenderer.PlanRow(dependency,
                 item.currentVersion(), item.targetVersion(), item.project().artifactId(), item.strategy(), item.status());
+    }
+
+    /** Uses the property name for strategies whose physical change is a property override. */
+    private static boolean isPropertyStrategy(String strategy) {
+        return "PROPERTY".equalsIgnoreCase(strategy)
+                || "PARENT_PROPERTY_OVERRIDE".equalsIgnoreCase(strategy);
     }
 
     private static String render(CliPipelineSummary summary) {
@@ -129,12 +143,17 @@ public final class CliPipelineRunner {
         values.put("workspaceId", configuration.workspaceId());
         values.put("repository", configuration.repository());
         values.put("projects", configuration.projects());
+        values.put("skipProjects", configuration.skipProjects());
+        values.put("folders", configuration.folders());
+        values.put("skipFolders", configuration.skipFolders());
         values.put("reportSource", configuration.reportSource());
         values.put("reportInput", configuration.reportInput());
         values.put("reportOutput", configuration.reportOutput());
         values.put("plan", configuration.plan());
         values.put("updateLevel", configuration.updateLevel());
         values.put("ambiguousStrategy", configuration.ambiguousStrategy());
+        values.put("versionMatch", configuration.versionMatch());
+        values.put("validateChange", configuration.validateChange());
         values.put("versionInfoTtl", configuration.versionInfoTtl());
         values.put("ignoreLocalChanges", configuration.ignoreLocalChanges());
         values.put("commit", configuration.commit());
@@ -153,7 +172,7 @@ public final class CliPipelineRunner {
         values.put("apply", configuration.apply());
         values.put("repair", configuration.repair());
         values.put("disabledStrategies", configuration.disabledStrategies());
-        values.put("updateSkipLibraries", configuration.skipLibraries());
+        values.put("skipLibraries", configuration.skipLibraries());
         values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());
         values.put("nvdApiKey", mask(configuration.nvdApiKey()));
         values.put("nvdApiServerId", configuration.nvdApiServerId());

@@ -25,12 +25,15 @@ import pl.sca.fix.core.workspace.WorkspaceState;
 
 /** Common Maven-to-CLI configuration bridge and build-result policy. */
 abstract class AbstractScaFixMojo extends AbstractMojo {
-    @Parameter(defaultValue = "${project.baseDir}", readonly = true, required = true)
+    @Parameter(defaultValue = "${project.basedir}", readonly = true, required = true)
     protected File projectBaseDir;
     @Parameter(defaultValue = "${project.build.directory}", readonly = true, required = true)
     protected File buildDirectory;
     @Parameter(property = "scaFix.repository") protected String repository;
     @Parameter(property = "scaFix.projects") protected String projects;
+    @Parameter(property = "scaFix.skipProjects") protected String skipProjects;
+    @Parameter(property = "scaFix.folders") protected String folders;
+    @Parameter(property = "scaFix.skipFolders") protected String skipFolders;
     @Parameter(property = "scaFix.workspaceRoot")
     protected File workspaceRoot;
     @Parameter(property = "scaFix.pomsRoot")
@@ -63,7 +66,7 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
     @Parameter(property = "scaFix.overrideReview") protected Boolean overrideReview;
     @Parameter(property = "scaFix.verbose") protected Boolean verbose;
     @Parameter(property = "scaFix.disableStrategy") protected String disableStrategy;
-    @Parameter(property = "scaFix.updateSkip") protected String updateSkip;
+    @Parameter(property = "scaFix.skipLibraries") protected String skipLibraries;
     @Parameter(property = "scaFix.proxyHost") protected String proxyHost;
     @Parameter(property = "scaFix.proxyPort") protected Integer proxyPort;
     @Parameter(property = "scaFix.proxyUsername") protected String proxyUsername;
@@ -170,6 +173,9 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         if (repository != null) add(args, "--repository", repository);
         else if (!configured("repository")) add(args, "--repository", projectBaseDir);
         add(args, "--projects", projects);
+        add(args, "--skip-projects", skipProjects);
+        add(args, "--folders", folders);
+        add(args, "--skip-folders", skipFolders);
         if (workspaceRoot != null) add(args, "--workspace-root", workspaceRoot);
         else if (!configured("workspace-root")) add(args, "--workspace-root", defaultWorkspaceRoot());
         if (pomsRoot != null) add(args, "--poms-root", pomsRoot);
@@ -198,7 +204,7 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         add(args, "--ambiguous-strategy", ambiguousStrategy);
         add(args, "--version-info-ttl", versionInfoTtl);
         add(args, "--disable-strategy", disableStrategy);
-        add(args, "--update-skip", updateSkip);
+        add(args, "--skip-libraries", skipLibraries);
         add(args, "--proxy-host", proxyHost);
         add(args, "--proxy-port", proxyPort);
         add(args, "--proxy-username", proxyUsername);
@@ -311,7 +317,7 @@ abstract class AbstractScaFixMojo extends AbstractMojo {
         values.put("proxyPassword", mask(configuration.proxyPassword()));
         values.put("apply", configuration.apply());
         values.put("disabledStrategies", configuration.disabledStrategies());
-        values.put("updateSkipLibraries", configuration.skipLibraries());
+        values.put("skipLibraries", configuration.skipLibraries());
         values.put("cveOverrideUpdateLevel", configuration.cveOverrideUpdateLevel());
         values.put("nvdApiKey", mask(configuration.nvdApiKey()));
         values.put("nvdApiServerId", configuration.nvdApiServerId());

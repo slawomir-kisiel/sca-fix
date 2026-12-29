@@ -15,7 +15,9 @@ class PlanDocumentJsonCodecTest {
                 new PlanProject("com.example", "app", "1.0.0", "module/pom.xml"),
                 new PlanArtifact("org.example", "library"), "1.2.3", "1.4.0",
                 "DIRECT_DEPENDENCY", new PlanFinding("CVE-1", "OWASP", "path-1"),
-                "hash", "commit", "PLANNED", List.of(new PlanIssue("TEST_WARNING", "warning")), List.of()));
+                "hash", "commit", "PLANNED", List.of(new PlanIssue("TEST_WARNING", "warning")), List.of(),
+                java.util.Map.of(), null, new PlanArtifact("org.example", "library"),
+                new PlanArtifact("org.example", "root")));
 
         PlanDocument restored = new PlanDocumentJsonCodec().read(new PlanDocumentJsonCodec().write(source));
 
@@ -31,18 +33,17 @@ class PlanDocumentJsonCodecTest {
     }
 
     @Test
-    void rejectsAbsolutePomPathAndConflictingChanges() {
+    void rejectsAbsolutePomPathButAllowsDomainConflictAsPlanWarning() {
         assertThrows(PlanValidationException.class, () -> new PlanDocumentJsonCodec().write(
                 plan(item("one", "C:/checkout/pom.xml", "1.4.0"))));
-        assertThrows(PlanValidationException.class, () -> new PlanDocumentJsonCodec().write(plan(
-                item("one", "pom.xml", "1.4.0"), item("two", "pom.xml", "1.5.0"))));
+        new PlanDocumentJsonCodec().write(plan(
+                item("one", "pom.xml", "1.4.0"), item("two", "pom.xml", "1.5.0")));
         PlanItem sameTargetDifferentStrategy = new PlanItem("two",
                 new PlanProject("com.example", "app", "1.0.0", "pom.xml"),
                 new PlanArtifact("org.example", "library"), "1.2.3", "1.4.0",
                 "DIRECT_DEPENDENCY", null, "hash", "commit", "PLANNED", List.of(), List.of(),
                 java.util.Map.of("targetElements", "/project/dependencies/dependency/version"));
-        assertThrows(PlanValidationException.class, () -> new PlanDocumentJsonCodec().write(plan(
-                item("one", "pom.xml", "1.4.0"), sameTargetDifferentStrategy)));
+        new PlanDocumentJsonCodec().write(plan(item("one", "pom.xml", "1.4.0"), sameTargetDifferentStrategy));
     }
 
     @Test

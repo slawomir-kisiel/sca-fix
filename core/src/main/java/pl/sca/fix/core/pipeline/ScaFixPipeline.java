@@ -95,7 +95,8 @@ public final class ScaFixPipeline {
                         effectiveRequest.dependencyCheckVersion(), effectiveRequest.reportFormat(), effectiveRequest.pushBranch(),
                         effectiveRequest.platform(), effectiveRequest.rejectPatterns(),
                         effectiveRequest.cveOverrideRejectPatterns(), effectiveRequest.branch(), effectiveRequest.pushMode(),
-                        effectiveRequest.commitMessagePattern());
+                        effectiveRequest.commitMessagePattern(), effectiveRequest.validateChange(),
+                        effectiveRequest.skipProjects(), effectiveRequest.folders(), effectiveRequest.skipFolders());
             }
         } else {
             store.saveConfiguration(state.workspaceId(), PipelineConfiguration.from(request));

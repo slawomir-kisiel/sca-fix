@@ -1,0 +1,1 @@
+{"schemaVersion":1,"groupId":"scafixfixture.shared","artifactId":"vulnerable-library","repositories":[{"url":"https://repo.maven.apache.org/maven2","status":"AVAILABLE","fetchedAt":"2026-01-01T00:00:00Z","releaseExpiresAt":"2099-01-01T00:00:00Z","snapshotExpiresAt":"2099-01-01T00:00:00Z","versions":["1.0.0","1.1.0"],"error":null}]}

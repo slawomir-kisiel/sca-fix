@@ -153,6 +153,11 @@ public final class EffectivePomProvider {
         LOG.info("Invalidated all effective POM cache entries projects={}", knownPoms.size());
     }
 
+    /** Removes physical cache files without regenerating the effective POM. */
+    public void purge(EffectivePomCacheRequest request) {
+        if (request != null) cache.delete(request);
+    }
+
     private void invalidateChangedSources(Path pom, Set<Path> visited) {
         if (!visited.add(pom)) return;
         if (files.exists(pom)) {

@@ -49,7 +49,7 @@ class PlanTableRendererTest {
                 "org.example:library", "1.2.3", "1.4.0", "service-a", "PROPERTY", "APPLIED")));
 
         assertTrue(table.startsWith("Plan:\n"));
-        assertTrue(table.contains("| Dependency"));
+        assertTrue(table.contains("| Dependency / Property Name"));
         assertTrue(table.contains("| Strategy"));
         assertTrue(!table.contains("Status"));
         assertTrue(!table.contains("APPLIED"));

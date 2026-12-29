@@ -180,6 +180,6 @@ class DeepestCommonParentTargetTest {
         return new PlanningStrategyContext(repository, List.of(),
                 PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT,
                 PlanningStrategyContext.VersionSourceOwnership.EXTERNAL_PARENT, null, null, null, null,
-                true, false, null, ParentPropertyOverrideStrategy.DEEPEST_COMMON_PARENT, null);
+                true, false, null, ParentPropertyOverrideStrategy.DEEPEST_PARENT, null);
     }
 }

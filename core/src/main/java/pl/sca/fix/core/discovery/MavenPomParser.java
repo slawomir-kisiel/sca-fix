@@ -55,8 +55,12 @@ public final class MavenPomParser {
                     text(parent, "groupId"), text(parent, "artifactId"), text(parent, "version"),
                     text(parent, "relativePath"));
             List<String> modules = directChildren(directChild(project, "modules"), "module");
-            return new PomDescriptor(relative, text(project, "groupId"), text(project, "artifactId"),
-                    text(project, "version"), text(project, "packaging"), parentDescriptor, modules);
+            String groupId = text(project, "groupId");
+            if (groupId == null && parentDescriptor != null) groupId = parentDescriptor.groupId();
+            String version = text(project, "version");
+            if (version == null && parentDescriptor != null) version = parentDescriptor.version();
+            return new PomDescriptor(relative, groupId, text(project, "artifactId"),
+                    version, text(project, "packaging"), parentDescriptor, modules);
         } catch (PomParseException exception) {
             throw exception;
         } catch (Exception exception) {

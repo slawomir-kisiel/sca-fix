@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class PlanSkipRuleTest {
@@ -44,6 +45,17 @@ class PlanSkipRuleTest {
 
         assertTrue(PlanSkipRule.parse("org.example:library.").matches(item));
         assertFalse(PlanSkipRule.parse("org.example:library+").matches(item));
+    }
+
+    @Test
+    void matchesVulnerableArtifactWhenPlanChangesAnotherArtifact() {
+        PlanItem item = new PlanItem("item", new PlanProject("g", "app", "1", "pom.xml"),
+                new PlanArtifact("org.docx4j", "docx4j-core"), "8.3.14", "8.3.16", "PROPERTY",
+                null, "hash", "commit", "PLANNED", List.of(), List.of(), Map.of(), null,
+                new PlanArtifact("org.apache.xmlgraphics", "batik-bridge"));
+
+        assertTrue(PlanSkipRule.parse("org.apache.xmlgraphics:batik-bridge").matches(item));
+        assertFalse(PlanSkipRule.parse("org.docx4j:docx4j-core").matches(item));
     }
 
     @Test
