@@ -8,6 +8,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import pl.sca.fix.core.port.FileSystemPort;
@@ -48,8 +49,8 @@ class MavenProjectStateProviderTest {
         provider.get(request);
         provider.get(request);
 
-        assertEquals(1, maven.dependencyTreeCalls);
-        assertEquals(1, maven.effectivePomCalls);
+        assertEquals(1, maven.dependencyTreeCalls.get());
+        assertEquals(1, maven.effectivePomCalls.get());
     }
 
     @Test
@@ -61,8 +62,8 @@ class MavenProjectStateProviderTest {
 
         provider.getAll(List.of(request, request));
 
-        assertEquals(1, maven.effectivePomCalls);
-        assertEquals(1, maven.dependencyTreeCalls);
+        assertEquals(1, maven.effectivePomCalls.get());
+        assertEquals(1, maven.dependencyTreeCalls.get());
     }
 
     @Test
@@ -79,14 +80,14 @@ class MavenProjectStateProviderTest {
 
         List<ProjectState> states = provider.getAll(List.of(parentRequest, childRequest));
         provider.registerProjectRelations(states);
-        assertEquals(2, maven.dependencyTreeCalls);
+        assertEquals(2, maven.dependencyTreeCalls.get());
 
         Files.writeString(parent, pom("test", "parent", "1.1.0", null));
         provider.invalidate(parent);
         provider.get(childRequest);
 
-        assertEquals(3, maven.dependencyTreeCalls);
-        assertEquals(3, maven.effectivePomCalls);
+        assertEquals(3, maven.dependencyTreeCalls.get());
+        assertEquals(3, maven.effectivePomCalls.get());
     }
 
     @Test
@@ -100,20 +101,20 @@ class MavenProjectStateProviderTest {
                 request("bom", bom));
 
         provider.registerProjectRelations(provider.getAll(requests));
-        assertEquals(3, maven.dependencyTreeCalls);
+        assertEquals(3, maven.dependencyTreeCalls.get());
 
         Files.writeString(library, pom("test", "library", "1.1.0", null));
         provider.invalidate(library);
         // Invalidation is deliberately lazy: it marks the consumer stale but
         // must not start Maven before a consumer is read.
-        assertEquals(3, maven.dependencyTreeCalls);
+        assertEquals(3, maven.dependencyTreeCalls.get());
         provider.get(requests.get(0));
-        assertEquals(4, maven.dependencyTreeCalls);
+        assertEquals(4, maven.dependencyTreeCalls.get());
 
         Files.writeString(bom, pom("test", "bom", "1.1.0", null));
         provider.invalidate(bom);
         provider.get(requests.get(0));
-        assertEquals(5, maven.dependencyTreeCalls);
+        assertEquals(5, maven.dependencyTreeCalls.get());
     }
 
     private MavenProjectStateProvider provider(FakeMaven maven) {
@@ -153,12 +154,12 @@ class MavenProjectStateProviderTest {
     }
 
     private static final class FakeMaven implements MavenPort {
-        private int effectivePomCalls;
-        private int dependencyTreeCalls;
+        private final AtomicInteger effectivePomCalls = new AtomicInteger();
+        private final AtomicInteger dependencyTreeCalls = new AtomicInteger();
 
         @Override
         public MavenExecutionResult generateEffectivePom(MavenEffectivePomRequest request) {
-            effectivePomCalls++;
+            effectivePomCalls.incrementAndGet();
             String artifactId = request.pomFile().getParent().getFileName().toString();
             String parent = "parent".equals(artifactId) ? "" : """
                     <parent><groupId>test</groupId><artifactId>parent</artifactId><version>1.0.0</version></parent>
@@ -182,7 +183,7 @@ class MavenProjectStateProviderTest {
 
         @Override
         public MavenExecutionResult generateDependencyTree(MavenDependencyTreeRequest request) {
-            dependencyTreeCalls++;
+            dependencyTreeCalls.incrementAndGet();
             write(request.outputFile(), """
                     {"project":{"groupId":"test","artifactId":"app","version":"1.0.0"},"dependencies":[]}
                     """);

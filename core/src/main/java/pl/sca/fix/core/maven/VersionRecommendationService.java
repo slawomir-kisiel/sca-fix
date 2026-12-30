@@ -79,11 +79,9 @@ public final class VersionRecommendationService {
                 pattern == null ? "none" : pattern.descriptor());
 
         Map<String, List<String>> rejected = new LinkedHashMap<>();
-        List<String> eligibleReverse = new ArrayList<>();
-        for (int index = unique.size() - 1; index >= 0; index--) {
-            VersionCacheDocument.VersionEntry candidate = unique.get(index);
+        List<String> eligible = new ArrayList<>();
+        for (VersionCacheDocument.VersionEntry candidate : unique) {
             String version = candidate.version();
-            if (currentVersion.equals(version)) break;
             String reason;
             if (rejectRules.matchingDescriptor(groupId, artifactId, version) != null) {
                 reason = "REJECT_PATTERN";
@@ -94,13 +92,15 @@ public final class VersionRecommendationService {
                 if (reason == null && additionalPattern != null)
                     reason = patternRejectionReason(currentVersion, version, additionalPattern);
             }
-            if (reason == null) eligibleReverse.add(version);
+            if (reason == null) eligible.add(version);
             else rejected.computeIfAbsent(reason, ignored -> new ArrayList<>()).add(version);
         }
-        List<String> eligible = new ArrayList<>(eligibleReverse);
-        java.util.Collections.reverse(eligible);
-        rejected.values().forEach(java.util.Collections::reverse);
-        String recommendation = eligible.isEmpty() ? null : eligible.get(eligible.size() - 1);
+        String recommendation = eligible.stream()
+                .max((left, right) -> {
+                    int numeric = compareNumericParts(numericParts(left), numericParts(right));
+                    return numeric != 0 ? numeric : Integer.compare(eligible.indexOf(left), eligible.indexOf(right));
+                })
+                .orElse(null);
         List<VersionRejection> rejections = rejected.entrySet().stream()
                 .map(entry -> new VersionRejection(entry.getKey(), reasonText(entry.getKey()),
                         entry.getValue()))
@@ -136,6 +136,12 @@ public final class VersionRecommendationService {
     }
 
     private static String rejectionReason(String current, String candidate, UpdateLevel level) {
+        if (current.equals(candidate)) return "NOT_NEWER_THAN_CURRENT";
+        // Update All must never propose a version that is equal to or lower than
+        // the currently resolved version, regardless of the requested update level.
+        if (compareNumericParts(numericParts(candidate), numericParts(current)) < 0) {
+            return "NOT_NEWER_THAN_CURRENT";
+        }
         int[] expected = numericParts(current);
         int[] actual = numericParts(candidate);
         if (expected.length == 0 || actual.length == 0) return "INVALID_VERSION";
@@ -164,7 +170,8 @@ public final class VersionRecommendationService {
         String core = version == null ? "" : version.split("-", 2)[0];
         String[] values = core.split("\\.");
         List<Integer> result = new ArrayList<>();
-        for (String value : values) {
+        for (int index = 0; index < Math.min(values.length, 4); index++) {
+            String value = values[index];
             try { result.add(Integer.parseInt(value)); }
             catch (NumberFormatException exception) { break; }
         }
@@ -172,6 +179,16 @@ public final class VersionRecommendationService {
     }
 
     private static int value(int[] values, int index) { return index < values.length ? values[index] : 0; }
+
+    /** Compares only numeric Maven components so qualifier-only updates keep their existing policy. */
+    private static int compareNumericParts(int[] left, int[] right) {
+        int length = Math.max(left.length, right.length);
+        for (int index = 0; index < length; index++) {
+            int result = Integer.compare(value(left, index), value(right, index));
+            if (result != 0) return result;
+        }
+        return 0;
+    }
 
     private static void requireText(String value, String name) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException(name + " is required");

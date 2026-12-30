@@ -246,7 +246,7 @@ względu na poufność zalecana jest zmienna środowiskowa.
 
 ```xml
 <plugin>
-  <groupId>pl.sca</groupId>
+  <groupId>io.github.slawomir-kisiel</groupId>
   <artifactId>sca-fix-maven-plugin</artifactId>
   <version>0.8.0</version>
   <configuration>

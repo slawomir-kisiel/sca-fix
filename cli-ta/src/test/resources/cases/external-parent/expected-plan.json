@@ -14,9 +14,9 @@
         "groupId": "org.springframework",
         "artifactId": "spring-core"
       },
-      "currentVersion": "3.3.5",
-      "targetVersion": "3.5.0",
-      "strategy": "UPGRADE_PARENT",
+      "currentVersion": "6.1.14",
+      "targetVersion": "6.2.19",
+      "strategy": "PARENT_PROPERTY_OVERRIDE",
       "finding": {
         "identifier": "CVE-2026-0001",
         "source": "CANONICAL_REPORT",
@@ -27,14 +27,18 @@
       "warnings": [],
       "errors": [],
       "details": {
-        "editKind": "PARENT",
-        "changeKey": "com.example:app:1.0.0|UPGRADE_PARENT|PARENT|org.springframework.boot:spring-boot-starter-parent",
+        "changeKey": "com.example:app:1.0.0|PARENT_PROPERTY_OVERRIDE|spring-framework.version",
         "scafixTmp": {
           "matches": ".*\\.scafix-tmp$"
         },
-        "targetElements": "/project/parent/version"
+        "propertyName": "spring-framework.version",
+        "targetElements": "/project/properties/spring-framework.version"
       },
       "errorMessage": null,
+      "vulnerableArtifact": {
+        "groupId": "org.springframework",
+        "artifactId": "spring-core"
+      },
       "directRoot": {
         "groupId": "org.springframework",
         "artifactId": "spring-core"

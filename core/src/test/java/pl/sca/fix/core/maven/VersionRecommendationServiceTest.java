@@ -17,9 +17,29 @@ class VersionRecommendationServiceTest {
                 "1.2.3", "0.9.0", "1.0.0", "1.3.0", "1.4.2", "2.0.1"), UpdateLevel.MINOR);
 
         assertEquals("1.4.2", result.recommendedVersion());
-        assertEquals(List.of("1.0.0", "1.3.0", "1.4.2"), result.eligibleVersions());
-        assertEquals(List.of("0.9.0", "2.0.1"), rejection(result, "MAJOR_CHANGE_NOT_ALLOWED").versions());
-        assertTrue(result.rejections().stream().noneMatch(item -> item.reasonCode().equals("NOT_NEWER_THAN_CURRENT")));
+        assertEquals(List.of("1.3.0", "1.4.2"), result.eligibleVersions());
+        assertEquals(List.of("2.0.1"), rejection(result, "MAJOR_CHANGE_NOT_ALLOWED").versions());
+        assertEquals(List.of("1.2.3", "0.9.0", "1.0.0"),
+                rejection(result, "NOT_NEWER_THAN_CURRENT").versions());
+    }
+
+    @Test
+    void selectsTheHighestNumericVectorAndUsesMetadataOrderForTies() {
+        VersionRecommendation result = service.recommend("g", "a", "1.0.0", entries(
+                "1.0.0", "1.0.1", "2.0.0-b1", "2.0.0.1-b2", "2.0.0.1-b3"),
+                UpdateLevel.MAJOR);
+
+        assertEquals("2.0.0.1-b3", result.recommendedVersion());
+        assertEquals(List.of("1.0.1", "2.0.0-b1", "2.0.0.1-b2", "2.0.0.1-b3"),
+                result.eligibleVersions());
+    }
+
+    @Test
+    void ignoresQualifierWhenComparingNumericVersionDirection() {
+        VersionRecommendation result = service.recommend("g", "a", "1.5.7-9",
+                entries("1.5.7-9", "1.5.7-29"), UpdateLevel.PATCH);
+
+        assertEquals("1.5.7-29", result.recommendedVersion());
     }
 
     @Test
@@ -32,7 +52,7 @@ class VersionRecommendationServiceTest {
 
         VersionRecommendation major = service.recommend("g", "a", "1.2.3",
                 entries("2.0.0", "1.5.0"), UpdateLevel.MAJOR);
-        assertEquals("1.5.0", major.recommendedVersion());
+        assertEquals("2.0.0", major.recommendedVersion());
     }
 
     @Test
@@ -80,11 +100,11 @@ class VersionRecommendationServiceTest {
     }
 
     @Test
-    void doesNotUseComparatorToReorderCandidates() {
+    void selectsHighestNumericCandidateInsteadOfLastMetadataCandidate() {
         VersionRecommendation result = service.recommend("g", "a", "1.2.3", entries(
                 "1.2.3", "1.4.0", "1.3.0"), UpdateLevel.MINOR);
 
-        assertEquals("1.3.0", result.recommendedVersion());
+        assertEquals("1.4.0", result.recommendedVersion());
         assertEquals(List.of("1.4.0", "1.3.0"), result.eligibleVersions());
     }
 
@@ -94,8 +114,9 @@ class VersionRecommendationServiceTest {
                 "1.0.10", "1.0.9", "1.0.11"), UpdateLevel.PATCH);
 
         assertEquals("1.0.11", result.recommendedVersion());
-        assertEquals(List.of("1.0.9", "1.0.11"), result.eligibleVersions());
-        assertTrue(result.rejections().stream().noneMatch(item -> item.reasonCode().equals("NOT_NEWER_THAN_CURRENT")));
+        assertEquals(List.of("1.0.11"), result.eligibleVersions());
+        assertEquals(List.of("1.0.10", "1.0.9"),
+                rejection(result, "NOT_NEWER_THAN_CURRENT").versions());
     }
 
     @Test
@@ -108,12 +129,12 @@ class VersionRecommendationServiceTest {
     }
 
     @Test
-    void stopsAtCurrentVersionWhenScanningMetadataBackwards() {
+    void ignoresQualifierDuringNumericComparisonAndUsesMetadataOrder() {
         VersionRecommendation result = service.recommend("g", "a", "1.5.7-9", entries(
                 "1.5.7-8", "1.5.7-9"), UpdateLevel.PATCH);
 
-        assertEquals(null, result.recommendedVersion());
-        assertTrue(result.eligibleVersions().isEmpty());
+        assertEquals("1.5.7-8", result.recommendedVersion());
+        assertEquals(List.of("1.5.7-8"), result.eligibleVersions());
     }
 
     @Test

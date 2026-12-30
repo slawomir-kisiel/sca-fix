@@ -4,18 +4,20 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
     <parent>
-        <groupId>pl.sca</groupId>
+        <groupId>io.github.slawomir-kisiel</groupId>
         <artifactId>sca-fix-tool</artifactId>
-        <version>0.8.0</version>
+        <version>0.8.1</version>
     </parent>
     <artifactId>sca-fix-cli-ta</artifactId>
     <name>sca-fix-tool CLI acceptance tests</name>
+    <description>Acceptance tests for the SCA-fix CLI.</description>
+    <url>https://github.com/slawomir-kisiel/sca-fix</url>
     <properties>
         <skipCliTa>true</skipCliTa>
     </properties>
     <dependencies>
         <dependency>
-            <groupId>pl.sca</groupId>
+            <groupId>io.github.slawomir-kisiel</groupId>
             <artifactId>sca-fix-cli</artifactId>
             <version>${project.version}</version>
         </dependency>
@@ -32,6 +34,13 @@
     </dependencies>
     <build>
         <plugins>
+            <plugin>
+                <groupId>org.sonatype.central</groupId>
+                <artifactId>central-publishing-maven-plugin</artifactId>
+                <configuration>
+                    <skipPublishing>true</skipPublishing>
+                </configuration>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
